@@ -144,3 +144,59 @@ async def test_deterministic_filter_and_weighted_match_scoring(db_session: Async
     assert senior_eval.passed_deterministic_filter is False
     assert senior_eval.overall_score == 0.0
     assert "experience" in (senior_eval.filter_rejection_reason or "").lower()
+
+
+@pytest.mark.asyncio
+async def test_llm_nullable_criterion_ratios_fallback(monkeypatch):
+    from app.engine import matcher
+
+    async def _fake_llm(_candidate_summary: str, _job: Job):
+        return matcher.LLMJobMatchAnalysis.model_validate(
+            {
+                "criterion_ratios": {
+                    "technical_skills": 0.9,
+                    "role_relevance": 0.85,
+                    "experience_eligibility": 0.95,
+                    "location_preference": 1.0,
+                    "education": None,
+                    "salary": None,
+                },
+                "matched_skills": ["Python", "FastAPI"],
+                "missing_skills": [],
+                "explanation": ["Strong Python and FastAPI fit."],
+                "recommendation": "strong_match",
+            }
+        )
+
+    monkeypatch.setattr(matcher, "_has_configured_llm_key", lambda: True)
+    monkeypatch.setattr(matcher, "_call_llm_analysis", _fake_llm)
+
+    job = Job(
+        canonical_hash="h-llm",
+        title="Python FastAPI Developer",
+        company="TestCo",
+        location="Remote",
+        workplace_type="remote",
+        description="Python and FastAPI backend role.",
+        required_skills=["Python", "FastAPI"],
+        primary_source="greenhouse",
+        apply_url="https://example.com/jobs/llm",
+        normalized_apply_url="https://example.com/jobs/llm",
+    )
+    res = await evaluate_job_match(
+        job,
+        CandidateProfile(user_id="u1", headline="Python Dev", summary="", experience_years=1.0),
+        [CandidateSkill(user_id="u1", name="Python"), CandidateSkill(user_id="u1", name="FastAPI")],
+        JobPreference(
+            user_id="u1",
+            target_roles=["Python Developer"],
+            excluded_roles=[],
+            preferred_locations=[],
+            workplace_types=["remote"],
+            employment_types=["full-time"],
+        ),
+        allow_llm=True,
+    )
+    assert res.llm_model_used is not None
+    assert res.score_breakdown.education > 0.0
+    assert res.score_breakdown.salary > 0.0

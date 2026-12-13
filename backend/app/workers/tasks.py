@@ -1,18 +1,39 @@
+from contextlib import asynccontextmanager
 import asyncio
 
 from loguru import logger
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.db.session import AsyncSessionLocal
+from app.core.config import get_settings
+from app.db.session import create_db_engine
 from app.engine.pipeline import run_source_crawl
 from app.models.entities import JobSource, SystemLog
 from app.workers.celery_app import celery_app
 
 
+@asynccontextmanager
+async def _task_db_session():
+    """Create a per-event-loop async session so asyncio.run() tasks never reuse closed loops."""
+    settings = get_settings()
+    task_engine = create_db_engine(settings.DATABASE_URL, use_pool=False)
+    session_factory = async_sessionmaker(
+        bind=task_engine,
+        class_=AsyncSession,
+        expire_on_commit=False,
+        autoflush=False,
+    )
+    try:
+        async with session_factory() as db:
+            yield db
+    finally:
+        await task_engine.dispose()
+
+
 async def _poll_category_async(category: str) -> dict[str, int]:
     crawled = 0
     failed = 0
-    async with AsyncSessionLocal() as db:
+    async with _task_db_session() as db:
         sources = (
             await db.scalars(
                 select(JobSource).where(
@@ -43,7 +64,7 @@ async def _poll_category_async(category: str) -> dict[str, int]:
 
 
 async def _crawl_single_source_async(source_id: str) -> dict[str, str | int]:
-    async with AsyncSessionLocal() as db:
+    async with _task_db_session() as db:
         source = await db.get(JobSource, source_id)
         if source is None:
             return {"status": "not_found"}

@@ -173,7 +173,7 @@ async def test_firecrawl_scrape_fallback_and_search(monkeypatch):
     get_settings.cache_clear()
     try:
         async with respx.mock(assert_all_called=True) as mock:
-            mock.post("https://api.firecrawl.dev/v1/scrape").mock(
+            mock.post("https://api.firecrawl.dev/v2/scrape").mock(
                 side_effect=[
                     httpx.Response(
                         200,
@@ -207,17 +207,19 @@ async def test_firecrawl_scrape_fallback_and_search(monkeypatch):
                     ),
                 ]
             )
-            mock.post("https://api.firecrawl.dev/v1/search").respond(
+            mock.post("https://api.firecrawl.dev/v2/search").respond(
                 200,
                 json={
                     "success": True,
-                    "data": [
-                        {
-                            "title": "Junior FastAPI Developer",
-                            "url": "https://jobs.example.org/fastapi-dev",
-                            "description": "Build Python APIs with PostgreSQL and Redis",
-                        }
-                    ],
+                    "data": {
+                        "web": [
+                            {
+                                "title": "Junior FastAPI Developer",
+                                "url": "https://jobs.example.org/fastapi-dev",
+                                "description": "Build Python APIs with PostgreSQL and Redis",
+                            }
+                        ]
+                    },
                 },
             )
 

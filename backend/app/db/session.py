@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy.pool import NullPool
 
 from app.core.config import get_settings
 
@@ -24,7 +25,7 @@ def _configure_sqlite_pragmas(dbapi_connection: Any, _connection_record: Any) ->
     cursor.close()
 
 
-def create_db_engine(database_url: str) -> AsyncEngine:
+def create_db_engine(database_url: str, *, use_pool: bool = True) -> AsyncEngine:
     """Create a configured async SQLAlchemy engine for PostgreSQL or SQLite."""
     is_sqlite = database_url.startswith("sqlite")
     kwargs: dict[str, Any] = {
@@ -34,6 +35,8 @@ def create_db_engine(database_url: str) -> AsyncEngine:
 
     if is_sqlite:
         kwargs["connect_args"] = {"check_same_thread": False, "timeout": 30}
+    elif not use_pool:
+        kwargs["poolclass"] = NullPool
     else:
         kwargs.update(
             {

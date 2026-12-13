@@ -16,8 +16,8 @@ from app.sources.base import (
     infer_workplace_type,
 )
 
-FIRECRAWL_SCRAPE_URL = "https://api.firecrawl.dev/v1/scrape"
-FIRECRAWL_SEARCH_URL = "https://api.firecrawl.dev/v1/search"
+FIRECRAWL_SCRAPE_URL = "https://api.firecrawl.dev/v2/scrape"
+FIRECRAWL_SEARCH_URL = "https://api.firecrawl.dev/v2/search"
 
 _JOB_EXTRACT_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -107,12 +107,15 @@ class FirecrawlSource(JobSource):
         validate_external_url(target_url)
         payload = {
             "url": target_url,
-            "formats": ["json", "markdown"],
+            "formats": [
+                "markdown",
+                {
+                    "type": "json",
+                    "schema": _JOB_EXTRACT_SCHEMA,
+                    "prompt": "Extract all open job listings on this careers page with title, company, location, employment_type, workplace_type, apply_url, and short description.",
+                },
+            ],
             "onlyMainContent": True,
-            "jsonOptions": {
-                "schema": _JOB_EXTRACT_SCHEMA,
-                "prompt": "Extract all open job listings on this careers page with title, company, location, employment_type, workplace_type, apply_url, and short description.",
-            },
         }
         resp = await self._request_json("POST", FIRECRAWL_SCRAPE_URL, json_body=payload, headers=headers)
         data = resp.get("data") if isinstance(resp, dict) else None
@@ -132,10 +135,19 @@ class FirecrawlSource(JobSource):
         payload = {
             "query": query,
             "limit": max(1, min(limit, 25)),
-            "scrapeOptions": {"formats": ["markdown"]},
+            "sources": ["web"],
+            "scrapeOptions": {"formats": ["markdown"], "onlyMainContent": True},
         }
         resp = await self._request_json("POST", FIRECRAWL_SEARCH_URL, json_body=payload, headers=headers)
-        raw_items = resp.get("data") if isinstance(resp, dict) else None
+        if not isinstance(resp, dict):
+            return []
+        data = resp.get("data")
+        if isinstance(data, dict):
+            raw_items = data.get("web") or []
+        elif isinstance(data, list):
+            raw_items = data
+        else:
+            raw_items = resp.get("web") or []
         if not isinstance(raw_items, list):
             return []
         return self._normalize_items(raw_items, company_name=company_name)

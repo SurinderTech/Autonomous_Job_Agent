@@ -40,9 +40,9 @@ class LLMJobMatchAnalysis(BaseModel):
     extracted_salary_min: int | None = None
     extracted_salary_max: int | None = None
     extracted_location: str | None = None
-    criterion_ratios: dict[str, float] = Field(
+    criterion_ratios: dict[str, float | None] = Field(
         default_factory=dict,
-        description="0.0 to 1.0 match ratio for each criterion key",
+        description="0.0 to 1.0 match ratio for each criterion key (or null if unspecified)",
     )
     matched_skills: list[str] = Field(default_factory=list)
     missing_skills: list[str] = Field(default_factory=list)
@@ -106,11 +106,25 @@ def _normalize_weights(raw_weights: dict[str, int] | None) -> dict[str, float]:
     return {k: (max(0, v) / total) * 100.0 for k, v in weights.items()}
 
 
-def _has_configured_llm_key() -> bool:
+def _resolve_llm_api_key() -> str | None:
     settings = get_settings()
-    return bool(
-        settings.OPENROUTER_API_KEY or settings.GROQ_API_KEY or settings.GEMINI_API_KEY
+    model = (settings.LLM_MODEL or "").lower()
+    if model.startswith("openrouter/") and settings.OPENROUTER_API_KEY:
+        return settings.OPENROUTER_API_KEY
+    if model.startswith("groq/") and settings.GROQ_API_KEY:
+        return settings.GROQ_API_KEY
+    if model.startswith("gemini/") and settings.GEMINI_API_KEY:
+        return settings.GEMINI_API_KEY
+    return (
+        settings.OPENROUTER_API_KEY
+        or settings.GROQ_API_KEY
+        or settings.GEMINI_API_KEY
+        or None
     )
+
+
+def _has_configured_llm_key() -> bool:
+    return _resolve_llm_api_key() is not None
 
 
 async def _call_llm_analysis(
@@ -160,6 +174,7 @@ async def _call_llm_analysis(
 
         resp = await litellm.acompletion(
             model=settings.LLM_MODEL,
+            api_key=_resolve_llm_api_key(),
             messages=[
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt},
@@ -323,8 +338,8 @@ async def evaluate_job_match(
         profile.summary if profile else "",
         f"Experience: {profile.experience_years if profile else 0} years ({profile.experience_level if profile else 'entry-level'})",
         "Skills: " + ", ".join(s.name for s in skills),
-        "Target roles: " + ", ".join(preferences.target_roles if preferences else []),
-        "Preferred locations: " + ", ".join(preferences.preferred_locations if preferences else []),
+        "Target roles: " + ", ".join((preferences.target_roles or []) if preferences else []),
+        "Preferred locations: " + ", ".join((preferences.preferred_locations or []) if preferences else []),
     ]
     candidate_text = "\n".join(part for part in candidate_parts if part)
     job_text = f"{job.title} {job.company} {job.location or ''} {' '.join(job.required_skills or [])} {job.description}"
@@ -341,8 +356,9 @@ async def evaluate_job_match(
         if llm_result is not None:
             llm_model_used = get_settings().LLM_MODEL
             for key in weights:
-                if key in llm_result.criterion_ratios:
-                    val = float(llm_result.criterion_ratios[key])
+                raw_ratio = llm_result.criterion_ratios.get(key)
+                if raw_ratio is not None:
+                    val = float(raw_ratio)
                     ratios[key] = round(max(0.0, min(1.0, val)), 4)
             if llm_result.matched_skills:
                 matched_skills = llm_result.matched_skills
