@@ -45,6 +45,7 @@ class Settings(BaseSettings):
     JOOBLE_API_KEY: str = ""
     BRAVE_SEARCH_API_KEY: str = ""
     SERPAPI_API_KEY: str = ""
+    FIRECRAWL_API_KEY: str = ""
 
     # LLM Providers (LiteLLM compatible)
     LLM_MODEL: str = "openrouter/openai/gpt-4o-mini"

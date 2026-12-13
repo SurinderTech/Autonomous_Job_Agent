@@ -23,14 +23,16 @@ DEFAULT_SOURCES = [
     ("Jooble Search", "jooble", "aggregator", 900),
     ("Arbeitnow Feed", "arbeitnow", "aggregator", 600),
     ("RSS Job Feeds", "rss", "rss", 600),
+    ("Firecrawl Career Scraper", "firecrawl", "search", 900),
 ]
 
 
 async def seed_default_sources(db: AsyncSession) -> None:
-    existing = await db.scalar(select(JobSource.id).limit(1))
-    if existing is not None:
-        return
+    existing_adapters = set((await db.scalars(select(JobSource.adapter_type))).all())
+    added = False
     for name, adapter_type, category, interval in DEFAULT_SOURCES:
+        if adapter_type in existing_adapters:
+            continue
         db.add(
             JobSource(
                 name=name,
@@ -41,7 +43,9 @@ async def seed_default_sources(db: AsyncSession) -> None:
                 health_status="healthy",
             )
         )
-    await db.commit()
+        added = True
+    if added:
+        await db.commit()
 
 
 @asynccontextmanager

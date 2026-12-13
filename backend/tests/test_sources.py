@@ -5,6 +5,7 @@ import respx
 from app.engine.url_security import UnsafeURLError, normalize_url, validate_external_url
 from app.sources.arbeitnow import ArbeitnowSource
 from app.sources.ashby import AshbySource
+from app.sources.firecrawl import FirecrawlSource
 from app.sources.greenhouse import GreenhouseSource
 from app.sources.lever import LeverSource
 from app.sources.rss import RSSSource
@@ -162,3 +163,83 @@ async def test_smartrecruiters_workable_arbeitnow_rss_adapters():
         assert wk[0].workplace_type == "remote"
         assert ab[0].external_id == "python-fastapi-dev"
         assert rs[0].title == "Security Analyst Trainee"
+
+
+@pytest.mark.asyncio
+async def test_firecrawl_scrape_fallback_and_search(monkeypatch):
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("FIRECRAWL_API_KEY", "fc-test-key")
+    get_settings.cache_clear()
+    try:
+        async with respx.mock(assert_all_called=True) as mock:
+            mock.post("https://api.firecrawl.dev/v1/scrape").mock(
+                side_effect=[
+                    httpx.Response(
+                        200,
+                        json={
+                            "success": True,
+                            "data": {
+                                "json": {
+                                    "jobs": [
+                                        {
+                                            "title": "Backend Python Intern",
+                                            "company": "Acme Corp",
+                                            "location": "Remote, India",
+                                            "apply_url": "/careers/backend-intern",
+                                            "description": "FastAPI, PostgreSQL, Docker",
+                                        }
+                                    ]
+                                },
+                                "markdown": "",
+                            },
+                        },
+                    ),
+                    httpx.Response(
+                        200,
+                        json={
+                            "success": True,
+                            "data": {
+                                "json": {"jobs": []},
+                                "markdown": "## Open Roles\n- [AI Engineer Intern](https://acme.example.com/jobs/ai-intern)\n- [About Us](https://acme.example.com/about)",
+                            },
+                        },
+                    ),
+                ]
+            )
+            mock.post("https://api.firecrawl.dev/v1/search").respond(
+                200,
+                json={
+                    "success": True,
+                    "data": [
+                        {
+                            "title": "Junior FastAPI Developer",
+                            "url": "https://jobs.example.org/fastapi-dev",
+                            "description": "Build Python APIs with PostgreSQL and Redis",
+                        }
+                    ],
+                },
+            )
+
+            async with httpx.AsyncClient() as http_client:
+                adapter = FirecrawlSource(client=http_client)
+                scraped = await adapter.fetch_jobs("https://acme.example.com/careers", company_name="Acme Corp")
+                fallback = await adapter.fetch_jobs("https://acme.example.com/jobs", company_name="Acme Corp")
+                searched = await adapter.fetch_jobs("Junior FastAPI Developer")
+                with pytest.raises(UnsafeURLError):
+                    await adapter.fetch_jobs("http://127.0.0.1:8000/careers")
+
+        assert len(scraped) == 1
+        assert scraped[0].apply_url == "https://acme.example.com/careers/backend-intern"
+        assert "FastAPI" in scraped[0].required_skills
+        assert scraped[0].workplace_type == "remote"
+
+        assert len(fallback) == 1
+        assert fallback[0].title == "AI Engineer Intern"
+        assert fallback[0].apply_url == "https://acme.example.com/jobs/ai-intern"
+
+        assert len(searched) == 1
+        assert searched[0].source == "firecrawl"
+        assert "PostgreSQL" in searched[0].required_skills
+    finally:
+        get_settings.cache_clear()

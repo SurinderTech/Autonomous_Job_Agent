@@ -119,7 +119,10 @@ async def add_source_monitor(
     src = await db.get(JobSource, source_id)
     if src is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Source not found")
-    if src.adapter_type == "rss":
+    if src.adapter_type == "rss" or (
+        src.adapter_type == "firecrawl"
+        and payload.identifier.strip().startswith(("http://", "https://"))
+    ):
         try:
             validate_external_url(payload.identifier)
         except UnsafeURLError as exc:

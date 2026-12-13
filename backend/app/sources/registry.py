@@ -2,6 +2,7 @@ from app.sources.adzuna import AdzunaSource
 from app.sources.arbeitnow import ArbeitnowSource
 from app.sources.ashby import AshbySource
 from app.sources.base import JobSource
+from app.sources.firecrawl import FirecrawlSource
 from app.sources.greenhouse import GreenhouseSource
 from app.sources.jooble import JoobleSource
 from app.sources.lever import LeverSource
@@ -19,6 +20,7 @@ ADAPTER_REGISTRY: dict[str, type[JobSource]] = {
     "jooble": JoobleSource,
     "arbeitnow": ArbeitnowSource,
     "rss": RSSSource,
+    "firecrawl": FirecrawlSource,
 }
 
 
