@@ -43,5 +43,10 @@ celery_app.conf.update(
             "schedule": 900.0,
             "args": ("aggregator",),
         },
+        "poll-search-sources-every-15-min": {
+            "task": "app.workers.tasks.poll_sources_by_category",
+            "schedule": 900.0,
+            "args": ("search",),
+        },
     },
 )

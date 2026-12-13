@@ -9,6 +9,7 @@ __pycache__/
 *.sqlite3
 backups/
 .pytest_cache/
+celerybeat-schedule*
 node_modules/
 frontend/.next/
 frontend/out/
