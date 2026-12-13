@@ -1,0 +1,3 @@
+# Optional heavy ML dependencies for local semantic embeddings
+sentence-transformers>=3.3.0
+scikit-learn>=1.5.2

@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.env
+*.db
+*.db-wal
+*.db-shm
+*.sqlite3
+backups/
+.pytest_cache/
+node_modules/
+frontend/.next/
+frontend/out/
+next-env.d.ts
+*.tsbuildinfo
+.DS_Store

@@ -1,0 +1,234 @@
+from datetime import datetime
+from typing import Any
+
+from pydantic import BaseModel, EmailStr, Field, field_validator
+
+
+# --- Auth ---
+class RegisterRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=128)
+    full_name: str = Field(default="", max_length=255)
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+
+
+class UserResponse(BaseModel):
+    id: str
+    email: EmailStr
+    full_name: str
+    role: str
+    is_active: bool
+    created_at: datetime
+
+
+# --- Profile & Skills ---
+class SkillCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    category: str = "technical"
+    proficiency: str = "intermediate"
+    years_used: float = Field(default=1.0, ge=0.0, le=50.0)
+
+
+class SkillResponse(BaseModel):
+    id: str
+    name: str
+    category: str
+    proficiency: str
+    years_used: float
+
+
+class ProfileUpdate(BaseModel):
+    headline: str = Field(default="", max_length=255)
+    summary: str = ""
+    experience_years: float = Field(default=0.0, ge=0.0, le=60.0)
+    experience_level: str = "entry-level"
+    education: list[dict[str, Any]] = Field(default_factory=list)
+    experience_history: list[dict[str, Any]] = Field(default_factory=list)
+    portfolio_url: str | None = None
+    github_url: str | None = None
+    linkedin_url: str | None = None
+
+
+class ProfileResponse(ProfileUpdate):
+    id: str
+    user_id: str
+    resume_filename: str | None = None
+    resume_text: str = ""
+    skills: list[SkillResponse] = Field(default_factory=list)
+
+
+# --- Preferences ---
+class PreferencesUpdate(BaseModel):
+    target_roles: list[str] = Field(default_factory=list)
+    excluded_roles: list[str] = Field(default_factory=list)
+    preferred_locations: list[str] = Field(default_factory=list)
+    workplace_types: list[str] = Field(default_factory=lambda: ["remote", "hybrid", "onsite"])
+    employment_types: list[str] = Field(default_factory=lambda: ["full-time", "internship"])
+    min_salary: int | None = Field(default=None, ge=0)
+    salary_currency: str = "INR"
+    max_experience_years: float | None = Field(default=None, ge=0.0, le=50.0)
+    scoring_weights: dict[str, int] | None = None
+
+    @field_validator("scoring_weights")
+    @classmethod
+    def validate_weights(cls, weights: dict[str, int] | None) -> dict[str, int] | None:
+        if weights is None:
+            return None
+        if any(v < 0 for v in weights.values()):
+            raise ValueError("Scoring weights cannot be negative.")
+        if sum(weights.values()) <= 0:
+            raise ValueError("Total scoring weight must be positive.")
+        return weights
+
+
+class LocationsUpdate(BaseModel):
+    preferred_locations: list[str]
+    workplace_types: list[str] | None = None
+
+
+class PreferencesResponse(PreferencesUpdate):
+    id: str
+    user_id: str
+
+
+# --- Jobs & Matches ---
+class JobSummary(BaseModel):
+    id: str
+    title: str
+    company: str
+    location: str | None = None
+    employment_type: str | None = None
+    workplace_type: str | None = None
+    required_skills: list[str] = Field(default_factory=list)
+    salary_min: int | None = None
+    salary_max: int | None = None
+    currency: str | None = None
+    primary_source: str
+    apply_url: str
+    published_at: datetime | None = None
+    discovered_at: datetime
+    match_score: float | None = None
+    recommendation: str | None = None
+    explanation: list[str] = Field(default_factory=list)
+    is_saved: bool = False
+    application_status: str = "new"
+
+
+class JobDetail(JobSummary):
+    description: str
+    experience_min: float | None = None
+    experience_max: float | None = None
+    score_breakdown: dict[str, Any] = Field(default_factory=dict)
+    matched_skills: list[str] = Field(default_factory=list)
+    missing_skills: list[str] = Field(default_factory=list)
+    sources_found: list[str] = Field(default_factory=list)
+
+
+class JobStatusUpdate(BaseModel):
+    status: str = Field(
+        pattern="^(new|viewed|saved|applied|interviewing|rejected|archived)$"
+    )
+    notes: str = ""
+
+
+class SaveJobRequest(BaseModel):
+    notes: str = ""
+
+
+class MatchResponse(BaseModel):
+    id: str
+    job_id: str
+    job_title: str
+    company: str
+    location: str | None = None
+    apply_url: str
+    overall_score: float
+    semantic_similarity: float
+    passed_deterministic_filter: bool
+    filter_rejection_reason: str | None = None
+    score_breakdown: dict[str, Any]
+    matched_skills: list[str]
+    missing_skills: list[str]
+    explanation: list[str]
+    recommendation: str
+    llm_model_used: str | None = None
+    evaluated_at: datetime
+
+
+# --- Sources ---
+class MonitorCreate(BaseModel):
+    company_name: str = Field(min_length=1, max_length=255)
+    identifier: str = Field(min_length=1, max_length=255)
+
+
+class MonitorResponse(BaseModel):
+    id: str
+    company_name: str
+    identifier: str
+    is_enabled: bool
+    last_success_at: datetime | None = None
+
+
+class SourceCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    adapter_type: str
+    category: str = "ats"
+    poll_interval_seconds: int = Field(default=300, ge=60, le=86400)
+
+
+class SourceToggle(BaseModel):
+    is_enabled: bool
+
+
+class SourceResponse(BaseModel):
+    id: str
+    name: str
+    adapter_type: str
+    category: str
+    poll_interval_seconds: int
+    is_enabled: bool
+    health_status: str
+    last_polled_at: datetime | None = None
+    last_error: str | None = None
+    monitors: list[MonitorResponse] = Field(default_factory=list)
+
+
+# --- Notifications ---
+class NotificationPrefUpdate(BaseModel):
+    whatsapp_enabled: bool = False
+    whatsapp_number: str | None = None
+    email_enabled: bool = True
+    notification_email: EmailStr | None = None
+    min_match_score: float = Field(default=75.0, ge=0.0, le=100.0)
+    max_alerts_per_day: int = Field(default=15, ge=1, le=200)
+    quiet_hours_start: int | None = Field(default=None, ge=0, le=23)
+    quiet_hours_end: int | None = Field(default=None, ge=0, le=23)
+    email_fallback_on_whatsapp_failure: bool = True
+
+
+class NotificationPrefResponse(NotificationPrefUpdate):
+    id: str
+    user_id: str
+
+
+class NotificationLogResponse(BaseModel):
+    id: str
+    job_id: str
+    job_title: str
+    company: str
+    channel: str
+    status: str
+    provider_message_id: str | None = None
+    error_message: str | None = None
+    sent_at: datetime | None = None
+    latency_seconds: float | None = None
+    created_at: datetime
