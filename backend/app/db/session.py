@@ -1,5 +1,7 @@
 from collections.abc import AsyncGenerator
+import os
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import (
@@ -25,9 +27,39 @@ def _configure_sqlite_pragmas(dbapi_connection: Any, _connection_record: Any) ->
     cursor.close()
 
 
+def prepare_async_database_url(database_url: str) -> tuple[str, dict[str, Any]]:
+    """Strip asyncpg-incompatible libpq query params (e.g. Neon sslmode) into connect_args."""
+    if not database_url.startswith("postgresql+asyncpg://"):
+        return database_url, {}
+
+    parts = urlsplit(database_url)
+    query_items = parse_qsl(parts.query, keep_blank_values=True)
+    connect_args: dict[str, Any] = {}
+    filtered_items: list[tuple[str, str]] = []
+
+    for key, val in query_items:
+        lower = key.lower()
+        if lower == "sslmode":
+            if val.lower() in {"require", "verify-ca", "verify-full", "prefer", "allow"}:
+                connect_args["ssl"] = "require"
+            continue
+        if lower == "channel_binding":
+            continue
+        filtered_items.append((key, val))
+
+    if "-pooler" in (parts.hostname or "") or os.getenv("VERCEL"):
+        connect_args.setdefault("statement_cache_size", 0)
+
+    clean_url = urlunsplit(
+        (parts.scheme, parts.netloc, parts.path, urlencode(filtered_items), parts.fragment)
+    )
+    return clean_url, connect_args
+
+
 def create_db_engine(database_url: str, *, use_pool: bool = True) -> AsyncEngine:
     """Create a configured async SQLAlchemy engine for PostgreSQL or SQLite."""
     is_sqlite = database_url.startswith("sqlite")
+    clean_url, pg_connect_args = prepare_async_database_url(database_url)
     kwargs: dict[str, Any] = {
         "echo": settings.DEBUG,
         "future": True,
@@ -35,8 +67,10 @@ def create_db_engine(database_url: str, *, use_pool: bool = True) -> AsyncEngine
 
     if is_sqlite:
         kwargs["connect_args"] = {"check_same_thread": False, "timeout": 30}
-    elif not use_pool:
+    elif not use_pool or os.getenv("VERCEL"):
         kwargs["poolclass"] = NullPool
+        if pg_connect_args:
+            kwargs["connect_args"] = pg_connect_args
     else:
         kwargs.update(
             {
@@ -46,9 +80,11 @@ def create_db_engine(database_url: str, *, use_pool: bool = True) -> AsyncEngine
                 "pool_recycle": settings.DB_POOL_RECYCLE,
             }
         )
+        if pg_connect_args:
+            kwargs["connect_args"] = pg_connect_args
 
-    db_engine = create_async_engine(database_url, **kwargs)
-    if is_sqlite and ":memory:" not in database_url:
+    db_engine = create_async_engine(clean_url, **kwargs)
+    if is_sqlite and ":memory:" not in clean_url:
         event.listen(db_engine.sync_engine, "connect", _configure_sqlite_pragmas)
     elif is_sqlite:
         @event.listens_for(db_engine.sync_engine, "connect")

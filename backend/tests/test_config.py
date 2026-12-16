@@ -16,3 +16,14 @@ def test_settings_normalizes_database_url_and_cors(monkeypatch: pytest.MonkeyPat
         "https://jobs.example.com",
     ]
     assert settings.effective_cors_origin_regex is None
+
+
+def test_prepare_async_database_url_for_neon():
+    from app.db.session import prepare_async_database_url
+
+    url, connect_args = prepare_async_database_url(
+        "postgresql+asyncpg://user:pass@ep-cool-pooler.us-east-2.aws.neon.tech/neondb?sslmode=require&channel_binding=require"
+    )
+    assert url == "postgresql+asyncpg://user:pass@ep-cool-pooler.us-east-2.aws.neon.tech/neondb"
+    assert connect_args == {"ssl": "require", "statement_cache_size": 0}
+
