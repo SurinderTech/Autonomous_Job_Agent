@@ -1,6 +1,14 @@
+import json
 from functools import lru_cache
-from pydantic import Field
+from typing import Any
+from urllib.parse import urlparse
+
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_DEV_CORS_ORIGIN_REGEX = (
+    r"^https?://(localhost|127\.0\.0\.1|\[::1\]|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?$"
+)
 
 
 class Settings(BaseSettings):
@@ -15,6 +23,7 @@ class Settings(BaseSettings):
     APP_NAME: str = "Autonomous_Job_Agent"
     APP_ENV: str = "development"
     API_V1_PREFIX: str = "/api/v1"
+    FRONTEND_URL: str = "http://localhost:3000"
     DEBUG: bool = False
 
     # Database (Self-hosted PostgreSQL or local SQLite)
@@ -30,14 +39,63 @@ class Settings(BaseSettings):
     SECRET_KEY: str = "dev-secret-key-change-me-in-production-32chars"
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440
+    GOOGLE_CLIENT_ID: str = ""
+    GOOGLE_CLIENT_SECRET: str = ""
+    GOOGLE_REDIRECT_URI: str = "http://localhost:8000/api/v1/auth/google/callback"
 
     # CORS
-    CORS_ORIGINS: list[str] = Field(
+    CORS_ORIGINS: list[str] | str = Field(
         default_factory=lambda: ["http://localhost:3000", "http://127.0.0.1:3000"]
     )
-    CORS_ORIGIN_REGEX: str | None = (
-        r"^https?://(localhost|127\.0\.0\.1|\[::1\]|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?$"
-    )
+    CORS_ORIGIN_REGEX: str | None = None
+
+    @field_validator("DATABASE_URL", mode="before")
+    @classmethod
+    def _normalize_database_url(cls, value: Any) -> Any:
+        if not isinstance(value, str):
+            return value
+        url = value.strip()
+        if url.startswith("postgres://"):
+            return "postgresql+asyncpg://" + url[len("postgres://") :]
+        if url.startswith("postgresql://"):
+            return "postgresql+asyncpg://" + url[len("postgresql://") :]
+        return url
+
+    @field_validator("CORS_ORIGINS", mode="before")
+    @classmethod
+    def _parse_cors_origins(cls, value: Any) -> list[str]:
+        if isinstance(value, str):
+            raw = value.strip()
+            if not raw:
+                return []
+            if raw.startswith("["):
+                parsed = json.loads(raw)
+                if isinstance(parsed, list):
+                    return [str(item).strip().rstrip("/") for item in parsed if str(item).strip()]
+            return [item.strip().rstrip("/") for item in raw.split(",") if item.strip()]
+        if isinstance(value, list):
+            return [str(item).strip().rstrip("/") for item in value if str(item).strip()]
+        return []
+
+    @property
+    def effective_cors_origins(self) -> list[str]:
+        origins = list(self.CORS_ORIGINS) if isinstance(self.CORS_ORIGINS, list) else []
+        frontend = self.FRONTEND_URL.strip().rstrip("/")
+        if frontend:
+            parsed = urlparse(frontend)
+            if parsed.scheme and parsed.netloc:
+                origin = f"{parsed.scheme}://{parsed.netloc}"
+                if origin not in origins:
+                    origins.append(origin)
+        return list(dict.fromkeys(origins))
+
+    @property
+    def effective_cors_origin_regex(self) -> str | None:
+        if self.CORS_ORIGIN_REGEX:
+            return self.CORS_ORIGIN_REGEX
+        if self.APP_ENV == "development":
+            return _DEV_CORS_ORIGIN_REGEX
+        return None
 
     # Job Source APIs
     ADZUNA_APP_ID: str = ""

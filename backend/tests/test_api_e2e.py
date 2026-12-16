@@ -5,7 +5,11 @@ import respx
 
 @pytest.mark.asyncio
 async def test_full_api_workflow(client: AsyncClient, monkeypatch: pytest.MonkeyPatch):
+    from app.core.config import get_settings
+
     monkeypatch.setattr("app.engine.matcher._has_configured_llm_key", lambda: False)
+    monkeypatch.setenv("BREVO_API_KEY", "")
+    get_settings.cache_clear()
     # Health
     health = await client.get("/api/v1/health")
     assert health.status_code == 200

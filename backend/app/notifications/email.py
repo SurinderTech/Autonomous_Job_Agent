@@ -28,18 +28,15 @@ def format_email_html(job: Job, match: JobMatch) -> str:
     )
 
 
-async def send_email_alert(
+async def _send_brevo_email(
     recipient_email: str,
-    job: Job,
-    match: JobMatch,
+    subject: str,
+    html_content: str,
+    preview: str,
     *,
     client: httpx.AsyncClient | None = None,
 ) -> DeliveryResult:
     settings = get_settings()
-    subject = f"[Autonomous_Job_Agent {round(match.overall_score)}%] {job.title} at {job.company}"
-    html_content = format_email_html(job, match)
-    preview = f"{subject} -> {recipient_email}"
-
     if not recipient_email:
         return DeliveryResult(False, error="Missing recipient email", preview=preview)
     if not settings.BREVO_API_KEY:
@@ -73,3 +70,70 @@ async def send_email_alert(
         return DeliveryResult(True, provider_message_id=msg_id, preview=preview)
     except Exception as exc:
         return DeliveryResult(False, error=str(exc), preview=preview)
+
+
+async def send_email_alert(
+    recipient_email: str,
+    job: Job,
+    match: JobMatch,
+    *,
+    client: httpx.AsyncClient | None = None,
+) -> DeliveryResult:
+    subject = f"[Autonomous_Job_Agent {round(match.overall_score)}%] {job.title} at {job.company}"
+    html_content = format_email_html(job, match)
+    preview = f"{subject} -> {recipient_email}"
+    return await _send_brevo_email(
+        recipient_email, subject, html_content, preview, client=client
+    )
+
+
+async def send_verification_email(
+    recipient_email: str,
+    full_name: str,
+    code: str,
+    verify_url: str,
+    *,
+    client: httpx.AsyncClient | None = None,
+) -> DeliveryResult:
+    greeting = f"Hi {html.escape(full_name)}," if full_name else "Hi there,"
+    subject = f"[{code}] Verify your Autonomous_Job_Agent email"
+    html_content = (
+        "<div style='font-family:Inter,Arial,sans-serif;max-width:540px;margin:0 auto;padding:24px;color:#0f172a'>"
+        "<h2 style='margin:0 0 12px;color:#5b21b6'>Verify your email address</h2>"
+        f"<p style='font-size:14px;line-height:1.6'>{greeting}<br>"
+        "Use the 6-digit verification code below to confirm your email for <strong>Autonomous_Job_Agent</strong> (valid for 30 minutes):</p>"
+        f"<div style='margin:20px 0;padding:16px;border-radius:12px;background:#f5f3ff;border:1px solid #ddd6fe;text-align:center;font-size:28px;font-weight:700;letter-spacing:6px;color:#4c1d95'>{html.escape(code)}</div>"
+        f"<p style='font-size:14px'><a href=\"{html.escape(verify_url)}\" style='display:inline-block;padding:10px 18px;border-radius:8px;background:#7c3aed;color:#ffffff;text-decoration:none;font-weight:600'>Verify Email Automatically</a></p>"
+        "<p style='font-size:12px;color:#64748b;margin-top:20px'>If you did not create an account, you can safely ignore this message.</p>"
+        "</div>"
+    )
+    preview = f"Verification email -> {recipient_email}"
+    return await _send_brevo_email(
+        recipient_email, subject, html_content, preview, client=client
+    )
+
+
+async def send_password_reset_email(
+    recipient_email: str,
+    full_name: str,
+    code: str,
+    reset_url: str,
+    *,
+    client: httpx.AsyncClient | None = None,
+) -> DeliveryResult:
+    greeting = f"Hi {html.escape(full_name)}," if full_name else "Hi there,"
+    subject = f"[{code}] Reset your Autonomous_Job_Agent password"
+    html_content = (
+        "<div style='font-family:Inter,Arial,sans-serif;max-width:540px;margin:0 auto;padding:24px;color:#0f172a'>"
+        "<h2 style='margin:0 0 12px;color:#5b21b6'>Password reset request</h2>"
+        f"<p style='font-size:14px;line-height:1.6'>{greeting}<br>"
+        "Enter this 6-digit reset code to choose a new password for <strong>Autonomous_Job_Agent</strong> (expires in 15 minutes):</p>"
+        f"<div style='margin:20px 0;padding:16px;border-radius:12px;background:#f5f3ff;border:1px solid #ddd6fe;text-align:center;font-size:28px;font-weight:700;letter-spacing:6px;color:#4c1d95'>{html.escape(code)}</div>"
+        f"<p style='font-size:14px'><a href=\"{html.escape(reset_url)}\" style='display:inline-block;padding:10px 18px;border-radius:8px;background:#7c3aed;color:#ffffff;text-decoration:none;font-weight:600'>Reset Password</a></p>"
+        "<p style='font-size:12px;color:#64748b;margin-top:20px'>If you did not request a password reset, no changes were made.</p>"
+        "</div>"
+    )
+    preview = f"Password reset email -> {recipient_email}"
+    return await _send_brevo_email(
+        recipient_email, subject, html_content, preview, client=client
+    )

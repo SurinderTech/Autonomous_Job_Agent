@@ -20,7 +20,7 @@ import { getAuthToken, setAuthToken } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 const NAV_ITEMS = [
-  { href: "/", label: "Overview", icon: LayoutDashboard },
+  { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
   { href: "/jobs", label: "Discover Jobs", icon: Briefcase },
   { href: "/profile", label: "My Profile", icon: UserCircle },
   { href: "/preferences", label: "Preferences", icon: Sliders },
@@ -39,12 +39,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const token = getAuthToken();
     setHasToken(Boolean(token));
-    if (!token && pathname !== "/login") {
+    if (!token && pathname !== "/" && pathname !== "/login") {
       router.replace("/login");
     }
   }, [pathname, router]);
 
-  if (pathname === "/login") {
+  if (pathname === "/" || pathname === "/login") {
     return <>{children}</>;
   }
 
@@ -73,8 +73,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active =
-              item.href === "/"
-                ? pathname === "/"
+              item.href === "/dashboard"
+                ? pathname === "/dashboard"
                 : pathname === item.href || pathname.startsWith(`${item.href}/`);
             return (
               <Link
@@ -110,7 +110,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <div className="flex flex-1 flex-col min-w-0">
         <header className="flex items-center justify-between border-b border-slate-800 bg-[#0e1420]/80 px-6 py-3 md:hidden">
-          <Link href="/" className="flex items-center gap-2 font-semibold text-white">
+          <Link href="/dashboard" className="flex items-center gap-2 font-semibold text-white">
             <Activity className="h-5 w-5 text-sky-400" />
             Autonomous_Job_Agent
           </Link>

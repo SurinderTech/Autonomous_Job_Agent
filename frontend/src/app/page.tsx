@@ -1,146 +1,195 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
-import {
-  Bar,
-  BarChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
-import { ArrowUpRight, Bell, Bookmark, Briefcase, Radar, Sparkles } from "lucide-react";
-import { apiFetch, DashboardData } from "@/lib/api";
-import { Badge, Card } from "@/components/ui";
-import { formatRelativeTime, scoreBadgeColor } from "@/lib/utils";
+import { Activity, ArrowRight, ChevronDown, Github, LayoutDashboard } from "lucide-react";
+import { getAuthToken } from "@/lib/api";
+import { HeroSection } from "@/components/landing/hero-section";
+import { ScrollWalkthrough } from "@/components/landing/scroll-walkthrough";
+import { StickyFlipDeck } from "@/components/landing/sticky-flip-deck";
 
-export default function OverviewPage() {
-  const { data, isLoading, error } = useQuery({
-    queryKey: ["dashboard"],
-    queryFn: () => apiFetch<DashboardData>("/dashboard"),
-  });
+const FAQS = [
+  {
+    q: "How does Autonomous_Job_Agent avoid missing roles or spamming my inbox?",
+    a: "Celery Beat polls ATS boards every 3 minutes and search/RSS sources every 10–15 minutes. Every job goes through 3-layer deduplication, hard deterministic filters, and a minimum match threshold with quiet hours, daily rate limits, and per-channel database idempotency.",
+  },
+  {
+    q: "Which job boards and search engines are supported?",
+    a: "Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Adzuna, Jooble, Arbeitnow, RSS job feeds, and Firecrawl v2 (for scraping company career pages or running live web job searches).",
+  },
+  {
+    q: "Where is my data stored?",
+    a: "Everything runs self-hosted on your own PostgreSQL 16 database and Redis broker. Your credentials and API keys remain server-side in .env and are never exposed to NEXT_PUBLIC_* frontend variables.",
+  },
+  {
+    q: "What happens if an AI provider is unavailable or a posting contains prompt injection?",
+    a: "Job descriptions are sanitized with BeautifulSoup and isolated inside <untrusted_job_data> boundaries. If an LLM provider errors or times out, the engine automatically falls back to deterministic weighted scoring.",
+  },
+];
 
-  if (isLoading) {
-    return <div className="text-sm text-slate-400">Loading dashboard overview...</div>;
-  }
-  if (error || !data) {
-    return (
-      <Card className="text-sm text-rose-300">
-        Failed to load dashboard. Make sure the FastAPI backend is running.
-      </Card>
-    );
-  }
+export default function LandingPage() {
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [openFaq, setOpenFaq] = useState<number | null>(0);
 
-  const statCards = [
-    { label: "Active Jobs", value: data.kpis.total_jobs, icon: Briefcase },
-    { label: "Strong Matches (75+)", value: data.kpis.strong_matches, icon: Sparkles },
-    { label: "Alerts Sent", value: data.kpis.alerts_sent, icon: Bell },
-    { label: "Saved Jobs", value: data.kpis.saved_jobs, icon: Bookmark },
-    { label: "Active Sources", value: data.kpis.active_sources, icon: Radar },
-  ];
+  useEffect(() => {
+    setIsAuthenticated(Boolean(getAuthToken()));
+  }, []);
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-white">Overview</h1>
-        <p className="text-sm text-slate-400">
-          Real-time job discovery, AI match scores, and alert delivery health.
-        </p>
-      </div>
+    <div className="min-h-screen bg-white text-slate-900">
+      {/* Sticky Top Navbar */}
+      <header className="sticky top-0 z-50 h-14 border-b border-slate-200/80 bg-white/85 backdrop-blur-xl">
+        <div className="mx-auto flex h-full max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
+          <a href="#top" className="flex items-center gap-2.5 font-bold tracking-tight text-[#14181f]">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-violet-600 to-purple-600 text-white shadow-sm">
+              <Activity className="h-4 w-4" />
+            </span>
+            <span className="text-sm sm:text-base">Autonomous_Job_Agent</span>
+          </a>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        {statCards.map((s) => {
-          const Icon = s.icon;
-          return (
-            <Card key={s.label} className="flex items-center justify-between">
-              <div>
-                <div className="text-xs text-slate-400">{s.label}</div>
-                <div className="mt-1 text-2xl font-bold text-white">{s.value}</div>
-              </div>
-              <div className="rounded-lg bg-sky-500/10 p-2.5 text-sky-400">
-                <Icon className="h-5 w-5" />
-              </div>
-            </Card>
-          );
-        })}
-      </div>
+          <nav className="hidden items-center gap-6 text-xs font-semibold text-slate-600 md:flex">
+            <a href="#walkthrough" className="hover:text-violet-600 transition">
+              Step-by-Step
+            </a>
+            <a href="#parser" className="hover:text-violet-600 transition">
+              Live Parser
+            </a>
+            <a href="#scoring" className="hover:text-violet-600 transition">
+              AI Guard
+            </a>
+            <a href="#alerts" className="hover:text-violet-600 transition">
+              Alerts
+            </a>
+            <a href="#modes" className="hover:text-violet-600 transition">
+              Flip Cards
+            </a>
+          </nav>
 
-      <div className="grid gap-6 lg:grid-cols-5">
-        <Card className="lg:col-span-2">
-          <h2 className="mb-4 text-sm font-semibold text-white">Match Score Distribution</h2>
-          <div className="h-60 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={data.score_distribution}>
-                <XAxis dataKey="range" stroke="#94a3b8" fontSize={12} />
-                <YAxis stroke="#94a3b8" fontSize={12} allowDecimals={false} />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: "#0e1420",
-                    borderColor: "#334155",
-                    borderRadius: "8px",
-                    color: "#f8fafc",
-                  }}
-                />
-                <Bar dataKey="count" fill="#38bdf8" radius={[6, 6, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </Card>
-
-        <Card className="lg:col-span-3">
-          <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-white">Top Matched Opportunities</h2>
-            <Link href="/jobs" className="text-xs text-sky-400 hover:underline">
-              View all jobs
-            </Link>
-          </div>
-          {data.top_matches.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-slate-700 p-6 text-center text-sm text-slate-400">
-              No matched jobs yet. Add company monitors in{" "}
-              <Link href="/sources" className="text-sky-400 underline">
-                Sources
-              </Link>{" "}
-              and run a crawl.
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {data.top_matches.map((m) => (
-                <div
-                  key={m.match_id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-800 bg-[#0b0f17] p-3"
+          <div className="flex items-center gap-2.5">
+            <a
+              href="https://github.com/SurinderTech/Autonomous_Job_Agent"
+              target="_blank"
+              rel="noreferrer"
+              className="hidden items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-slate-300 sm:inline-flex"
+            >
+              <Github className="h-3.5 w-3.5" />
+              GitHub
+            </a>
+            {isAuthenticated ? (
+              <Link
+                href="/dashboard"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-purple-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:from-violet-700 hover:to-purple-700"
+              >
+                <LayoutDashboard className="h-3.5 w-3.5" />
+                Dashboard
+              </Link>
+            ) : (
+              <>
+                <Link
+                  href="/login"
+                  className="rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
                 >
-                  <div>
-                    <Link
-                      href={`/jobs/${m.job_id}`}
-                      className="font-medium text-white hover:text-sky-400"
-                    >
-                      {m.title}
-                    </Link>
-                    <div className="text-xs text-slate-400">
-                      {m.company} · {m.location || "Unspecified"} · {m.primary_source} ·{" "}
-                      {formatRelativeTime(m.discovered_at)}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Badge className={scoreBadgeColor(m.overall_score)}>
-                      {Math.round(m.overall_score)}% match
-                    </Badge>
-                    <a
-                      href={m.apply_url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 rounded-md border border-slate-700 px-2.5 py-1 text-xs text-slate-200 hover:border-sky-500"
-                    >
-                      Apply <ArrowUpRight className="h-3.5 w-3.5" />
-                    </a>
-                  </div>
-                </div>
-              ))}
+                  Sign In
+                </Link>
+                <Link
+                  href="/login?mode=register"
+                  className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-violet-600 to-purple-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:from-violet-700 hover:to-purple-700"
+                >
+                  Get Started <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <main>
+        {/* 1. LiftmyCV-style Hero + Live Stream + Marquee */}
+        <HeroSection isAuthenticated={isAuthenticated} />
+
+        {/* 2. JobRadar-style Step-by-Step Scroll Walkthrough + Dark Pipeline */}
+        <ScrollWalkthrough />
+
+        {/* 3. LiftmyCV-style Sticky Scrolling Flip-Card Deck */}
+        <StickyFlipDeck isAuthenticated={isAuthenticated} />
+
+        {/* 4. FAQ Accordion */}
+        <section className="border-t border-slate-200/80 bg-slate-50 py-16 text-slate-900">
+          <div className="mx-auto max-w-3xl px-4 sm:px-6 lg:px-8">
+            <div className="text-center">
+              <div className="text-xs font-bold uppercase tracking-widest text-violet-600">
+                Architecture &amp; FAQ
+              </div>
+              <h2 className="mt-2 text-3xl font-bold tracking-tight text-[#14181f]">
+                Common questions, answered
+              </h2>
             </div>
-          )}
-        </Card>
-      </div>
+
+            <div className="mt-8 space-y-3">
+              {FAQS.map((item, idx) => {
+                const open = openFaq === idx;
+                return (
+                  <div
+                    key={item.q}
+                    className="rounded-2xl border border-slate-200 bg-white overflow-hidden"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setOpenFaq(open ? null : idx)}
+                      className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left text-sm font-semibold text-slate-900 cursor-pointer"
+                    >
+                      {item.q}
+                      <ChevronDown
+                        className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${
+                          open ? "rotate-180" : ""
+                        }`}
+                      />
+                    </button>
+                    {open && (
+                      <div className="border-t border-slate-100 px-5 py-3.5 text-xs leading-relaxed text-slate-600">
+                        {item.a}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      </main>
+
+      {/* Footer with subtle faded wordmark */}
+      <footer className="border-t border-slate-200 bg-white pt-12 pb-6 text-slate-600 overflow-hidden">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="flex flex-wrap items-center justify-between gap-4 text-xs">
+            <div className="flex items-center gap-2 font-semibold text-slate-800">
+              <Activity className="h-4 w-4 text-violet-600" />
+              Autonomous_Job_Agent · Discover &amp; Notify V1
+            </div>
+            <div className="flex flex-wrap items-center gap-5">
+              <Link href="/dashboard" className="hover:text-violet-600">
+                Dashboard
+              </Link>
+              <Link href="/jobs" className="hover:text-violet-600">
+                Jobs
+              </Link>
+              <Link href="/sources" className="hover:text-violet-600">
+                Sources
+              </Link>
+              <Link href="/notifications" className="hover:text-violet-600">
+                Alerts
+              </Link>
+              <Link href="/login" className="hover:text-violet-600">
+                Sign In
+              </Link>
+            </div>
+          </div>
+
+          <div className="mt-10 select-none text-center text-4xl font-black tracking-tighter text-violet-100 sm:text-7xl lg:text-8xl">
+            AUTONOMOUS_JOB_AGENT
+          </div>
+        </div>
+      </footer>
     </div>
   );
 }

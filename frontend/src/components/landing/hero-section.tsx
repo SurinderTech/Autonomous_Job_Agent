@@ -1,0 +1,290 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import {
+  ArrowDown,
+  ArrowRight,
+  BellRing,
+  CheckCircle2,
+  Cpu,
+  Database,
+  Filter,
+  Radar,
+  ShieldCheck,
+  Sparkles,
+} from "lucide-react";
+
+const LIVE_LOGS = [
+  { time: "03:46:02", tag: "CRAWL", text: "Polled Greenhouse, Ashby & Firecrawl v2 (42 raw jobs)", tone: "text-sky-600 bg-sky-50 border-sky-200" },
+  { time: "03:46:04", tag: "DEDUPE", text: "Collapsed 11 cross-posted duplicates via URL + hash + RapidFuzz", tone: "text-violet-600 bg-violet-50 border-violet-200" },
+  { time: "03:46:05", tag: "FILTER", text: "Rejected 8 senior/excluded roles deterministically ($0 AI cost)", tone: "text-amber-700 bg-amber-50 border-amber-200" },
+  { time: "03:46:08", tag: "MATCH", text: "92% AI match · Python Backend Intern (FastAPI + PostgreSQL)", tone: "text-emerald-700 bg-emerald-50 border-emerald-200" },
+  { time: "03:46:10", tag: "ALERT", text: "Dispatched Brevo HTML Email + Meta WhatsApp template alert", tone: "text-fuchsia-700 bg-fuchsia-50 border-fuchsia-200" },
+];
+
+const METRICS = [
+  { value: "10", label: "Live Source Adapters" },
+  { value: "3-Layer", label: "URL · Hash · Fuzzy Dedupe" },
+  { value: "6", label: "Weighted Match Criteria" },
+  { value: "2", label: "Instant Alert Channels" },
+  { value: "100%", label: "Self-Hosted PostgreSQL" },
+];
+
+const MARQUEE_PLATFORMS = [
+  "Greenhouse ATS",
+  "Lever ATS",
+  "Ashby ATS",
+  "SmartRecruiters",
+  "Workable",
+  "Adzuna Search",
+  "Jooble API",
+  "Arbeitnow",
+  "RSS Job Feeds",
+  "Firecrawl v2",
+  "OpenRouter AI",
+  "Groq",
+  "Gemini",
+  "Brevo Email",
+  "Meta WhatsApp",
+  "PostgreSQL 16",
+  "Celery + Redis",
+];
+
+export function HeroSection({ isAuthenticated }: { isAuthenticated: boolean }) {
+  const [activeLogIndex, setActiveLogIndex] = useState(3);
+  const [matchPct, setMatchPct] = useState(92);
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      setActiveLogIndex((prev) => {
+        const next = (prev + 1) % LIVE_LOGS.length;
+        setMatchPct(next === 3 ? 92 : next === 4 ? 95 : 89);
+        return next;
+      });
+    }, 2600);
+    return () => clearInterval(id);
+  }, []);
+
+  return (
+    <section id="top" className="relative bg-white text-slate-900 overflow-x-clip">
+      {/* Background grid & pastel ambient glows */}
+      <div className="pointer-events-none absolute inset-0 bg-grid-light" />
+      <div className="pointer-events-none absolute -top-28 -left-24 h-96 w-96 rounded-full bg-amber-200/35 blur-3xl" />
+      <div className="pointer-events-none absolute top-16 right-0 h-[28rem] w-[28rem] rounded-full bg-violet-300/30 blur-3xl" />
+      <div className="pointer-events-none absolute bottom-12 right-24 h-72 w-72 rounded-full bg-emerald-200/25 blur-3xl" />
+
+      {/* Decorative subtle line-art accents */}
+      <div className="pointer-events-none absolute bottom-32 left-10 hidden h-16 w-16 rounded-2xl border border-slate-300/60 rotate-12 lg:block" />
+      <div className="pointer-events-none absolute top-14 right-14 hidden h-24 w-24 rounded-full border border-dashed border-violet-300/70 lg:block" />
+
+      <div className="relative mx-auto max-w-7xl px-4 pt-12 pb-16 sm:px-6 lg:px-8 lg:pt-20 lg:pb-20">
+        <div className="grid items-center gap-12 lg:grid-cols-[1.06fr_1fr] lg:gap-10">
+          {/* Left column: Headline, Subtitle, CTAs */}
+          <div className="space-y-6">
+            <div className="inline-flex items-center gap-2 rounded-full border border-violet-200 bg-violet-50/90 px-3.5 py-1.5 text-xs font-semibold text-violet-700 shadow-xs">
+              <span className="h-2 w-2 rounded-full bg-violet-600 animate-pulse" />
+              Autonomous_Job_Agent · Discover &amp; Notify V1
+            </div>
+
+            <h1 className="text-4xl font-bold tracking-tight leading-[1.04] text-[#14181f] sm:text-5xl lg:text-6xl">
+              <span className="bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-600 bg-clip-text text-transparent">
+                Autonomous AI
+              </span>
+              <br />
+              Job Discovery Agent
+            </h1>
+
+            <p className="max-w-xl text-base leading-relaxed text-slate-600 sm:text-lg">
+              Monitor 10 ATS boards, aggregators, RSS feeds, and Firecrawl v2 career
+              pages on autopilot. Deduplicate noisy cross-posts, score fit across 6
+              criteria, and receive instant WhatsApp &amp; Email alerts.
+            </p>
+
+            <div className="flex flex-wrap items-center gap-3.5 pt-1">
+              <Link
+                href={isAuthenticated ? "/dashboard" : "/login?mode=register"}
+                className="inline-flex h-12 items-center gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-purple-600 px-6 text-sm font-semibold text-white shadow-lg shadow-violet-500/30 transition hover:from-violet-700 hover:to-purple-700"
+              >
+                <Sparkles className="h-4 w-4" />
+                {isAuthenticated ? "Open Workspace" : "Launch Your Agent Free"}
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+              <a
+                href="#walkthrough"
+                className="inline-flex h-12 items-center gap-2 rounded-xl border border-slate-300 bg-white px-5 text-sm font-semibold text-slate-800 transition hover:border-violet-400 hover:bg-violet-50/40"
+              >
+                Step-by-Step Walkthrough
+                <ArrowDown className="h-4 w-4 text-violet-600" />
+              </a>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-2 pt-1 text-xs font-medium text-slate-500">
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                Self-hosted PostgreSQL + Redis
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <ShieldCheck className="h-4 w-4 text-violet-600" />
+                SSRF &amp; prompt-injection guarded
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <BellRing className="h-4 w-4 text-sky-600" />
+                Quiet hours + daily rate cap
+              </span>
+            </div>
+          </div>
+
+          {/* Right column: Framed Live Discovery Window + Floating Badges */}
+          <div className="relative mx-auto w-full max-w-lg lg:max-w-none">
+            {/* Floating badge top-left */}
+            <div className="animate-float-bob absolute -top-4 left-2 z-20 hidden items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50/95 px-3.5 py-1.5 text-xs font-semibold text-emerald-800 shadow-lg sm:inline-flex">
+              <span className="h-2 w-2 rounded-full bg-emerald-500" />
+              10 Active Sources · Celery Beat 3m/15m
+            </div>
+
+            {/* Main window card */}
+            <div className="relative rounded-3xl border border-slate-200/90 bg-white shadow-2xl shadow-slate-900/10 overflow-hidden">
+              {/* macOS window bar */}
+              <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/90 px-4 py-3">
+                <div className="flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-full bg-rose-400" />
+                  <span className="h-2.5 w-2.5 rounded-full bg-amber-400" />
+                  <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" />
+                </div>
+                <span className="rounded-full border border-violet-200 bg-violet-50 px-3 py-0.5 text-[11px] font-semibold text-violet-700">
+                  Discovery &amp; Match Engine
+                </span>
+                <span className="text-[11px] font-mono text-slate-400">PostgreSQL 16</span>
+              </div>
+
+              {/* Log feed */}
+              <div className="space-y-2.5 p-5">
+                <div className="flex items-center justify-between text-xs text-slate-500 pb-1">
+                  <span className="font-semibold text-slate-700 flex items-center gap-1.5">
+                    <Radar className="h-3.5 w-3.5 text-violet-600" />
+                    Autonomous Pipeline Stream
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-emerald-600 font-medium">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-ping" />
+                    Running
+                  </span>
+                </div>
+
+                {LIVE_LOGS.map((entry, idx) => {
+                  const isActive = idx === activeLogIndex;
+                  return (
+                    <div
+                      key={entry.tag}
+                      className={`flex items-start gap-2.5 rounded-xl border px-3 py-2.5 text-xs transition-all duration-300 ${
+                        isActive
+                          ? "border-violet-300 bg-violet-50/70 shadow-sm scale-[1.01]"
+                          : "border-slate-100 bg-slate-50/60 opacity-80"
+                      }`}
+                    >
+                      <span className="font-mono text-[11px] text-slate-400 pt-0.5 shrink-0">
+                        {entry.time}
+                      </span>
+                      <span
+                        className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold tracking-wide shrink-0 ${entry.tone}`}
+                      >
+                        {entry.tag}
+                      </span>
+                      <span className="text-slate-700 leading-snug">{entry.text}</span>
+                    </div>
+                  );
+                })}
+
+                {/* Mini summary strip inside card */}
+                <div className="grid grid-cols-3 gap-2 pt-2">
+                  <div className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-center">
+                    <div className="flex items-center justify-center gap-1 text-[11px] text-slate-500">
+                      <Database className="h-3 w-3 text-sky-600" />
+                      Dedupe
+                    </div>
+                    <div className="mt-0.5 text-sm font-bold text-slate-900">SHA-256 + Fuzzy</div>
+                  </div>
+                  <div className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-center">
+                    <div className="flex items-center justify-center gap-1 text-[11px] text-slate-500">
+                      <Filter className="h-3 w-3 text-amber-600" />
+                      Pre-Filter
+                    </div>
+                    <div className="mt-0.5 text-sm font-bold text-slate-900">Zero-AI Gate</div>
+                  </div>
+                  <div className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-center">
+                    <div className="flex items-center justify-center gap-1 text-[11px] text-slate-500">
+                      <Cpu className="h-3 w-3 text-violet-600" />
+                      LLM
+                    </div>
+                    <div className="mt-0.5 text-sm font-bold text-slate-900">LiteLLM JSON</div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Footer buttons inside window */}
+              <div className="flex items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/70 px-5 py-3">
+                <a
+                  href="#modes"
+                  className="inline-flex flex-1 items-center justify-center rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:border-slate-300"
+                >
+                  Explore Flip Cards
+                </a>
+                <Link
+                  href={isAuthenticated ? "/sources" : "/login"}
+                  className="inline-flex flex-1 items-center justify-center rounded-lg bg-gradient-to-r from-violet-600 to-purple-600 px-3 py-2 text-xs font-semibold text-white hover:from-violet-700 hover:to-purple-700"
+                >
+                  {isAuthenticated ? "Manage Sources" : "Sign In to Workspace"}
+                </Link>
+              </div>
+            </div>
+
+            {/* Floating AI Match Pill bottom-left */}
+            <div className="animate-float-bob absolute -bottom-5 -left-2 z-20 hidden items-center gap-3 rounded-2xl border border-slate-200 bg-white/95 px-4 py-2.5 shadow-xl sm:flex">
+              <div className="flex h-11 w-11 items-center justify-center rounded-full border-2 border-emerald-500 bg-emerald-50 text-xs font-bold text-emerald-700">
+                {matchPct}%
+              </div>
+              <div>
+                <div className="text-xs font-bold text-slate-900">AI Match · Strong</div>
+                <div className="text-[11px] text-slate-500">
+                  Python · FastAPI · PostgreSQL
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Hero Bottom Metrics Strip */}
+        <div className="mt-16 border-t border-slate-200/80 pt-8">
+          <div className="mb-4 text-[11px] font-bold uppercase tracking-widest text-slate-400">
+            Autonomous_Job_Agent Architecture · Live Stack
+          </div>
+          <div className="grid grid-cols-2 gap-x-8 gap-y-6 md:grid-cols-5">
+            {METRICS.map((m) => (
+              <div key={m.label}>
+                <div className="text-3xl font-bold tracking-tight text-[#14181f] leading-none">
+                  {m.value}
+                </div>
+                <div className="mt-1.5 text-xs font-medium text-slate-500">{m.label}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Supported Platforms Marquee */}
+      <div className="border-y border-slate-200/80 bg-slate-50/70 py-4 overflow-hidden">
+        <div className="animate-marquee gap-4 px-4">
+          {[...MARQUEE_PLATFORMS, ...MARQUEE_PLATFORMS].map((item, idx) => (
+            <span
+              key={`${item}-${idx}`}
+              className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-1.5 text-xs font-semibold text-slate-600 shadow-2xs shrink-0"
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-violet-500" />
+              {item}
+            </span>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}

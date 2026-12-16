@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api";
 import { Badge, Card } from "@/components/ui";
@@ -10,6 +11,7 @@ interface UserMe {
   full_name: string;
   role: string;
   is_active: boolean;
+  is_verified: boolean;
   created_at: string;
 }
 
@@ -43,6 +45,21 @@ export default function SettingsPage() {
             <div className="flex justify-between">
               <span className="text-slate-400">Role</span>
               <Badge>{user.role}</Badge>
+            </div>
+            <div className="flex justify-between items-center">
+              <span className="text-slate-400">Email Verification</span>
+              {user.is_verified ? (
+                <Badge className="border-emerald-500/30 bg-emerald-500/10 text-emerald-300">
+                  Verified
+                </Badge>
+              ) : (
+                <Link
+                  href={`/login?action=verify&email=${encodeURIComponent(user.email)}`}
+                  className="text-xs font-medium text-amber-300 hover:underline"
+                >
+                  Unverified · Verify via Brevo →
+                </Link>
+              )}
             </div>
           </div>
         ) : (

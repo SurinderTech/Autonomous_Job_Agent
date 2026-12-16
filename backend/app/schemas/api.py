@@ -19,6 +19,8 @@ class LoginRequest(BaseModel):
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
+    is_verified: bool = False
+    verification_email_sent: bool = False
 
 
 class UserResponse(BaseModel):
@@ -27,7 +29,29 @@ class UserResponse(BaseModel):
     full_name: str
     role: str
     is_active: bool
+    is_verified: bool = False
     created_at: datetime
+
+
+class VerifyEmailRequest(BaseModel):
+    email: EmailStr
+    code: str = Field(min_length=6, max_length=6)
+
+
+class EmailActionRequest(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    email: EmailStr
+    code: str = Field(min_length=6, max_length=6)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class MessageResponse(BaseModel):
+    message: str
+    email_sent: bool = False
+    verified: bool = False
 
 
 # --- Profile & Skills ---

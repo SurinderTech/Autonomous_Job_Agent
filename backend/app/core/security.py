@@ -1,4 +1,7 @@
 from datetime import datetime, timedelta, timezone
+import hashlib
+import hmac
+import secrets
 from typing import Any
 
 import jwt
@@ -35,3 +38,22 @@ def create_access_token(
 def decode_access_token(token: str) -> dict[str, Any]:
     settings = get_settings()
     return jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+
+
+def generate_otp_code() -> str:
+    """Generate a cryptographically random 6-digit verification/reset code."""
+    return f"{secrets.randbelow(1_000_000):06d}"
+
+
+def hash_otp_code(email: str, purpose: str, code: str) -> str:
+    """Derive a salted HMAC-SHA256 digest for single-use verification/reset codes."""
+    settings = get_settings()
+    msg = f"{email.lower().strip()}:{purpose}:{code.strip()}".encode("utf-8")
+    return hmac.new(settings.SECRET_KEY.encode("utf-8"), msg, hashlib.sha256).hexdigest()
+
+
+def verify_otp_code(email: str, purpose: str, code: str, expected_hash: str | None) -> bool:
+    if not expected_hash:
+        return False
+    candidate = hash_otp_code(email, purpose, code)
+    return hmac.compare_digest(candidate, expected_hash)
