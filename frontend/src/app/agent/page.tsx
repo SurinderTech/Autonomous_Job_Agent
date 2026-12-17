@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -8,18 +8,25 @@ import {
   Bot,
   CheckCircle2,
   Chrome,
+  Download,
+  FileCheck2,
   History,
   Link2,
   Mail,
   Play,
   Send,
   Sparkles,
+  Upload,
+  UserCheck,
+  Wand2,
 } from "lucide-react";
 import {
   AgentStartResult,
   apiFetch,
+  ATSReport,
   AutoApplyResult,
   InspectUrlResult,
+  TailoredResumeResult,
 } from "@/lib/api";
 import { Badge, Button, Card, Input, Textarea } from "@/components/ui";
 import { formatRelativeTime } from "@/lib/utils";
@@ -38,9 +45,27 @@ interface AgentHistoryItem {
   created_at: string;
 }
 
+interface ProfileSummary {
+  full_name: string;
+  email: string;
+  headline: string;
+  summary: string;
+  experience_years: number;
+  experience_level: string;
+  phone: string | null;
+  location: string | null;
+  github_url: string | null;
+  linkedin_url: string | null;
+  portfolio_url: string | null;
+  resume_filename: string | null;
+  has_resume_file: boolean;
+  ats_report: ATSReport | null;
+}
+
 function AgentStudioContent() {
   const searchParams = useSearchParams();
   const qc = useQueryClient();
+  const resumeInputRef = useRef<HTMLInputElement | null>(null);
 
   const initialTab = (searchParams.get("tab") as "discover" | "url" | "history") || "url";
   const initialUrl = searchParams.get("url") || "";
@@ -50,10 +75,76 @@ function AgentStudioContent() {
   const [location, setLocation] = useState("Remote");
   const [discoveryResult, setDiscoveryResult] = useState<AgentStartResult | null>(null);
 
+  // Candidate identity & master resume state right inside Agent Studio
+  const { data: profile } = useQuery({
+    queryKey: ["profile"],
+    queryFn: () => apiFetch<ProfileSummary>("/profile"),
+  });
+  const [fullName, setFullName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [githubUrl, setGithubUrl] = useState("");
+  const [linkedinUrl, setLinkedinUrl] = useState("");
+  const [portfolioUrl, setPortfolioUrl] = useState("");
+  const [identityNotice, setIdentityNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (profile) {
+      setFullName(profile.full_name || "");
+      setPhone(profile.phone || "");
+      setGithubUrl(profile.github_url || "");
+      setLinkedinUrl(profile.linkedin_url || "");
+      setPortfolioUrl(profile.portfolio_url || "");
+    }
+  }, [profile]);
+
+  const saveIdentityMutation = useMutation({
+    mutationFn: () =>
+      apiFetch<ProfileSummary>("/profile", {
+        method: "PUT",
+        body: JSON.stringify({
+          full_name: fullName.trim() || null,
+          headline: profile?.headline || "",
+          summary: profile?.summary || "",
+          experience_years: profile?.experience_years || 0,
+          experience_level: profile?.experience_level || "entry-level",
+          phone: phone.trim() || null,
+          location: profile?.location || null,
+          github_url: githubUrl.trim() || null,
+          linkedin_url: linkedinUrl.trim() || null,
+          portfolio_url: portfolioUrl.trim() || null,
+        }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["profile"] });
+      setIdentityNotice("Saved your name & profile links for outgoing emails and tailored resumes.");
+    },
+    onError: (err: Error) => setErrorMsg(err.message),
+  });
+
+  const uploadMasterResumeMutation = useMutation({
+    mutationFn: (file: File) => {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("auto_fill", "true");
+      return apiFetch<ProfileSummary>("/profile/resume", { method: "POST", body: fd });
+    },
+    onSuccess: (updated) => {
+      qc.invalidateQueries({ queryKey: ["profile"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      setIdentityNotice(
+        `Master resume uploaded: ${updated.resume_filename || "Resume"} (ATS ${updated.ats_report?.overall_score ?? "—"}/100).`
+      );
+    },
+    onError: (err: Error) => setErrorMsg(err.message),
+  });
+
+  // Direct URL, Tailoring & Apply state
   const [jobUrl, setJobUrl] = useState(initialUrl);
   const [customDescription, setCustomDescription] = useState("");
   const [customNotes, setCustomNotes] = useState("");
   const [inspected, setInspected] = useState<InspectUrlResult | null>(null);
+  const [tailored, setTailored] = useState<TailoredResumeResult | null>(null);
+  const [attachmentMode, setAttachmentMode] = useState<"tailored" | "master">("tailored");
 
   // Email apply fields
   const [recipientEmail, setRecipientEmail] = useState("");
@@ -80,6 +171,7 @@ function AgentStudioContent() {
           url: urlToInspect,
           custom_description: customDescription.trim() || null,
           custom_notes: customNotes,
+          auto_tailor: true,
         }),
       }),
     onSuccess: (res) => {
@@ -87,6 +179,8 @@ function AgentStudioContent() {
       setEmailSuccess(null);
       setAutoApplyResult(null);
       setInspected(res);
+      setTailored(res.tailored_resume);
+      setAttachmentMode(res.tailored_resume ? "tailored" : "master");
       setEmailSubject(res.email_draft.subject);
       setEmailBody(res.email_draft.body);
       setRecipientEmail(res.job.recruiter_emails[0] || "");
@@ -95,6 +189,25 @@ function AgentStudioContent() {
         if (f.type !== "file") initialAnswers[f.key] = f.value || "";
       }
       setFieldAnswers(initialAnswers);
+    },
+    onError: (err: Error) => setErrorMsg(err.message),
+  });
+
+  const tailorMutation = useMutation({
+    mutationFn: () =>
+      apiFetch<TailoredResumeResult>("/agent/tailor-resume", {
+        method: "POST",
+        body: JSON.stringify({
+          url: inspected?.job.url || jobUrl.trim() || null,
+          job_title: inspected?.job.title || "Target Role",
+          company: inspected?.job.company || "Target Company",
+          job_description: customDescription.trim() || inspected?.job.description || "",
+        }),
+      }),
+    onSuccess: (res) => {
+      setTailored(res);
+      setAttachmentMode("tailored");
+      setErrorMsg(null);
     },
     onError: (err: Error) => setErrorMsg(err.message),
   });
@@ -131,23 +244,34 @@ function AgentStudioContent() {
   });
 
   const sendEmailMutation = useMutation({
-    mutationFn: () =>
-      apiFetch<{ message: string; attached_resume: boolean }>("/agent/apply-email", {
-        method: "POST",
-        body: JSON.stringify({
-          url: inspected?.job.url || jobUrl || null,
-          job_title: inspected?.job.title || "Target Role",
-          company: inspected?.job.company || "Hiring Company",
-          recipient_email: recipientEmail.trim(),
-          subject: emailSubject,
-          body: emailBody,
-          attach_resume: attachResume,
-        }),
-      }),
+    mutationFn: () => {
+      const useTailored = attachResume && attachmentMode === "tailored" && tailored;
+      return apiFetch<{ message: string; attached_resume: boolean; resume_filename?: string }>(
+        "/agent/apply-email",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            url: inspected?.job.url || jobUrl || null,
+            job_title: inspected?.job.title || "Target Role",
+            company: inspected?.job.company || "Hiring Company",
+            recipient_email: recipientEmail.trim(),
+            subject: emailSubject,
+            body: emailBody,
+            attach_resume: attachResume,
+            custom_attachment_b64: useTailored ? tailored.tailored_file_b64 : null,
+            custom_attachment_filename: useTailored ? tailored.tailored_filename : null,
+          }),
+        }
+      );
+    },
     onSuccess: (res) => {
       setErrorMsg(null);
       setEmailSuccess(
-        `${res.message} ${res.attached_resume ? "(Resume file attached)" : "(Text-only, no binary resume uploaded)"}`
+        `${res.message} ${
+          res.attached_resume
+            ? `(Attached: ${res.resume_filename || "Resume"})`
+            : "(Text-only, no resume attached)"
+        }`
       );
       qc.invalidateQueries({ queryKey: ["agent-history"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
@@ -174,14 +298,30 @@ function AgentStudioContent() {
     onError: (err: Error) => setErrorMsg(err.message),
   });
 
+  function handleDownloadTailored() {
+    if (!tailored) return;
+    const binary = atob(tailored.tailored_file_b64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    const blob = new Blob([bytes], {
+      type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = tailored.tailored_filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-white">Autonomous Agent Studio</h1>
           <p className="text-sm text-slate-400">
-            Start autonomous job discovery, apply directly to any LinkedIn or career URL by email
-            with your resume attached, or run step-by-step Playwright form filling.
+            Upload your master resume &amp; links once, tailor your resume to any LinkedIn/career
+            JD, send personalized HR emails with attachment, or run Playwright auto-apply.
           </p>
         </div>
         <div className="flex rounded-lg border border-slate-800 bg-[#0e1420] p-1 text-xs">
@@ -211,6 +351,93 @@ function AgentStudioContent() {
           </button>
         </div>
       </div>
+
+      {/* Persistent Master Resume + Candidate Links Bar right in Agent Studio */}
+      <Card className="space-y-3 border-sky-500/25 bg-[#0d1422]">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-sm font-semibold text-white">
+            <UserCheck className="h-4 w-4 text-sky-400" />
+            Your Master Resume &amp; Identity Links (Used by Agent in Every Application)
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {profile?.has_resume_file ? (
+              <Badge className="border-emerald-500/40 bg-emerald-500/10 text-emerald-300">
+                <FileCheck2 className="mr-1 h-3.5 w-3.5" />
+                {profile.resume_filename}
+                {profile.ats_report ? ` · ATS ${profile.ats_report.overall_score}/100` : ""}
+              </Badge>
+            ) : (
+              <Badge className="border-amber-500/40 bg-amber-500/10 text-amber-300">
+                No Master Resume Uploaded Yet
+              </Badge>
+            )}
+            <Button
+              variant="secondary"
+              className="h-8 text-xs"
+              onClick={() => resumeInputRef.current?.click()}
+              disabled={uploadMasterResumeMutation.isPending}
+            >
+              <Upload className="h-3.5 w-3.5" />
+              {uploadMasterResumeMutation.isPending
+                ? "Parsing Resume..."
+                : profile?.has_resume_file
+                  ? "Replace Master Resume"
+                  : "Upload Master Resume (PDF/DOCX)"}
+            </Button>
+            <input
+              ref={resumeInputRef}
+              type="file"
+              accept=".pdf,.docx,.txt,.md,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) uploadMasterResumeMutation.mutate(f);
+              }}
+            />
+          </div>
+        </div>
+
+        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-6">
+          <Input
+            value={fullName}
+            onChange={(e) => setFullName(e.target.value)}
+            placeholder="Your Full Name"
+          />
+          <Input
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            placeholder="Phone (+91...)"
+          />
+          <Input
+            value={githubUrl}
+            onChange={(e) => setGithubUrl(e.target.value)}
+            placeholder="GitHub URL"
+          />
+          <Input
+            value={linkedinUrl}
+            onChange={(e) => setLinkedinUrl(e.target.value)}
+            placeholder="LinkedIn URL"
+          />
+          <Input
+            value={portfolioUrl}
+            onChange={(e) => setPortfolioUrl(e.target.value)}
+            placeholder="Portfolio URL"
+          />
+          <Button
+            onClick={() => saveIdentityMutation.mutate()}
+            disabled={saveIdentityMutation.isPending}
+            className="h-9 text-xs"
+          >
+            {saveIdentityMutation.isPending ? "Saving..." : "Save Identity & Links"}
+          </Button>
+        </div>
+
+        {identityNotice && (
+          <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs text-emerald-300">
+            {identityNotice}
+          </div>
+        )}
+      </Card>
 
       {errorMsg && (
         <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-300">
@@ -308,13 +535,13 @@ function AgentStudioContent() {
           <Card className="space-y-3">
             <div className="flex items-center gap-2 text-sm font-semibold text-white">
               <Link2 className="h-4 w-4 text-violet-400" />
-              Paste LinkedIn Job Post or Career Page URL
+              Paste LinkedIn Hiring Post (`lnkd.in` / `linkedin.com`) or Career Page URL
             </div>
             <div className="flex flex-col gap-2 sm:flex-row">
               <Input
                 value={jobUrl}
                 onChange={(e) => setJobUrl(e.target.value)}
-                placeholder="https://www.linkedin.com/jobs/view/... or https://boards.greenhouse.io/..."
+                placeholder="https://lnkd.in/p/... or https://www.linkedin.com/jobs/view/... or https://boards.greenhouse.io/..."
               />
               <Button
                 onClick={() => jobUrl.trim() && inspectMutation.mutate(jobUrl.trim())}
@@ -322,7 +549,9 @@ function AgentStudioContent() {
                 className="shrink-0"
               >
                 <Sparkles className="h-4 w-4" />
-                {inspectMutation.isPending ? "Inspecting..." : "Analyze & Prepare"}
+                {inspectMutation.isPending
+                  ? "Scraping, Tailoring & Drafting..."
+                  : "Analyze, Tailor & Draft"}
               </Button>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
@@ -330,7 +559,7 @@ function AgentStudioContent() {
                 rows={2}
                 value={customDescription}
                 onChange={(e) => setCustomDescription(e.target.value)}
-                placeholder="Optional: paste job description if LinkedIn/site requires login"
+                placeholder="Optional: paste extra JD text if a site requires login"
               />
               <Textarea
                 rows={2}
@@ -366,8 +595,8 @@ function AgentStudioContent() {
                     )}
                     <Badge>
                       {inspected.has_resume_file
-                        ? `Resume ready: ${inspected.resume_filename}`
-                        : "No PDF/DOCX uploaded yet"}
+                        ? `Master: ${inspected.resume_filename}`
+                        : "Upload Master Resume above"}
                     </Badge>
                   </div>
                 </div>
@@ -377,11 +606,91 @@ function AgentStudioContent() {
                     <span>{inspected.job.blocked_reason}</span>
                   </div>
                 )}
+                {inspected.job.description && (
+                  <div className="rounded-lg border border-slate-800 bg-[#0b0f17] p-3 text-xs text-slate-300 whitespace-pre-line max-h-36 overflow-y-auto">
+                    {inspected.job.description}
+                  </div>
+                )}
                 {inspected.job.extracted_skills.length > 0 && (
                   <div className="flex flex-wrap gap-1.5">
                     {inspected.job.extracted_skills.slice(0, 14).map((sk) => (
                       <Badge key={sk}>{sk}</Badge>
                     ))}
+                  </div>
+                )}
+              </Card>
+
+              {/* AI JD-Tailored Resume Card */}
+              <Card className="space-y-4 border-emerald-500/30 bg-gradient-to-br from-[#0e1420] to-[#0b1b19]">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
+                      <Wand2 className="h-4 w-4 text-emerald-400" />
+                      AI JD-Tailored Resume (.docx)
+                    </h3>
+                    <p className="text-xs text-slate-400">
+                      Automatically edits your headline, summary, skill priority, and experience
+                      bullets to match {inspected.job.company}&apos;s JD without fabricating skills.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {tailored && (
+                      <Button
+                        variant="secondary"
+                        onClick={handleDownloadTailored}
+                        className="h-8 text-xs"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        {tailored.tailored_filename}
+                      </Button>
+                    )}
+                    <Button
+                      onClick={() => tailorMutation.mutate()}
+                      disabled={tailorMutation.isPending}
+                      className="h-8 text-xs"
+                    >
+                      <Wand2 className="h-3.5 w-3.5" />
+                      {tailorMutation.isPending
+                        ? "Tailoring..."
+                        : tailored
+                          ? "Re-Tailor to JD"
+                          : "Tailor Resume Now"}
+                    </Button>
+                  </div>
+                </div>
+
+                {tailored ? (
+                  <div className="grid gap-4 lg:grid-cols-2">
+                    <div className="space-y-2 rounded-lg border border-slate-800 bg-[#0b0f17] p-3 text-xs">
+                      <div className="flex items-center justify-between font-semibold text-emerald-300">
+                        <span>ATS Optimization Summary</span>
+                        <span>
+                          {tailored.ats_before.overall_score}/100 →{" "}
+                          {tailored.ats_after.overall_score}/100
+                        </span>
+                      </div>
+                      <ul className="space-y-1 text-slate-300">
+                        {tailored.changes_made.map((ch, idx) => (
+                          <li key={idx} className="flex items-start gap-1.5">
+                            <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                            <span>{ch}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div className="space-y-1.5 rounded-lg border border-slate-800 bg-[#0b0f17] p-3 text-xs max-h-44 overflow-y-auto">
+                      <div className="font-semibold text-white">{tailored.tailored_headline}</div>
+                      <div className="text-slate-300">{tailored.tailored_summary}</div>
+                      <div className="pt-1 text-sky-300">
+                        Skills: {tailored.prioritized_skills.slice(0, 12).join(", ")}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rounded-lg border border-dashed border-slate-700 p-4 text-xs text-slate-400">
+                    Upload your Master Resume in the bar above, then click{" "}
+                    <span className="font-semibold text-emerald-300">Tailor Resume Now</span> to
+                    generate a JD-edited `.docx` version for this role.
                   </div>
                 )}
               </Card>
@@ -396,7 +705,7 @@ function AgentStudioContent() {
                     </h3>
                     {inspected.job.recruiter_emails.length > 0 && (
                       <Badge className="border-emerald-500/30 bg-emerald-500/10 text-emerald-300">
-                        Found {inspected.job.recruiter_emails.length} email(s)
+                        Auto-detected: {inspected.job.recruiter_emails[0]}
                       </Badge>
                     )}
                   </div>
@@ -408,7 +717,7 @@ function AgentStudioContent() {
                       type="email"
                       value={recipientEmail}
                       onChange={(e) => setRecipientEmail(e.target.value)}
-                      placeholder="careers@company.com or recruiter@company.com"
+                      placeholder="hr@company.com or recruiter@company.com"
                     />
                   </div>
                   <div>
@@ -420,7 +729,7 @@ function AgentStudioContent() {
                   </div>
                   <div>
                     <label className="mb-1 block text-xs text-slate-400">
-                      Tailored Application Message
+                      Tailored Application Message (includes your GitHub, LinkedIn &amp; Portfolio)
                     </label>
                     <Textarea
                       rows={9}
@@ -428,14 +737,42 @@ function AgentStudioContent() {
                       onChange={(e) => setEmailBody(e.target.value)}
                     />
                   </div>
-                  <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={attachResume}
-                      onChange={(e) => setAttachResume(e.target.checked)}
-                    />
-                    Attach uploaded resume ({inspected.resume_filename || "none uploaded yet"})
-                  </label>
+
+                  <div className="space-y-2 rounded-lg border border-slate-800 bg-[#0b0f17] p-3 text-xs">
+                    <label className="flex items-center gap-2 text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={attachResume}
+                        onChange={(e) => setAttachResume(e.target.checked)}
+                      />
+                      Attach Resume File to Email
+                    </label>
+                    {attachResume && (
+                      <div className="flex flex-wrap gap-3 pl-5">
+                        {tailored && (
+                          <label className="flex items-center gap-1.5 text-emerald-300 cursor-pointer">
+                            <input
+                              type="radio"
+                              name="attach_mode"
+                              checked={attachmentMode === "tailored"}
+                              onChange={() => setAttachmentMode("tailored")}
+                            />
+                            JD-Tailored ({tailored.tailored_filename})
+                          </label>
+                        )}
+                        <label className="flex items-center gap-1.5 text-slate-300 cursor-pointer">
+                          <input
+                            type="radio"
+                            name="attach_mode"
+                            checked={attachmentMode === "master" || !tailored}
+                            onChange={() => setAttachmentMode("master")}
+                          />
+                          Master ({inspected.resume_filename || "none uploaded"})
+                        </label>
+                      </div>
+                    )}
+                  </div>
+
                   <Button
                     onClick={() => sendEmailMutation.mutate()}
                     disabled={sendEmailMutation.isPending || !recipientEmail.trim()}

@@ -71,6 +71,7 @@ class SkillResponse(BaseModel):
 
 
 class ProfileUpdate(BaseModel):
+    full_name: str | None = Field(default=None, max_length=255)
     headline: str = Field(default="", max_length=255)
     summary: str = ""
     experience_years: float = Field(default=0.0, ge=0.0, le=60.0)
@@ -87,6 +88,7 @@ class ProfileUpdate(BaseModel):
 class ProfileResponse(ProfileUpdate):
     id: str
     user_id: str
+    email: str = ""
     resume_filename: str | None = None
     resume_content_type: str | None = None
     has_resume_file: bool = False
@@ -281,6 +283,14 @@ class InspectJobUrlRequest(BaseModel):
     url: str = Field(min_length=5, max_length=1024)
     custom_description: str | None = None
     custom_notes: str = ""
+    auto_tailor: bool = True
+
+
+class TailorResumeRequest(BaseModel):
+    url: str | None = Field(default=None, max_length=1024)
+    job_title: str = Field(default="Target Role", min_length=1, max_length=255)
+    company: str = Field(default="Target Company", min_length=1, max_length=255)
+    job_description: str = ""
 
 
 class ApplyByEmailRequest(BaseModel):
@@ -291,6 +301,8 @@ class ApplyByEmailRequest(BaseModel):
     subject: str = Field(min_length=1, max_length=255)
     body: str = Field(min_length=10)
     attach_resume: bool = True
+    custom_attachment_b64: str | None = None
+    custom_attachment_filename: str | None = Field(default=None, max_length=255)
 
 
 class AutoApplyRequest(BaseModel):

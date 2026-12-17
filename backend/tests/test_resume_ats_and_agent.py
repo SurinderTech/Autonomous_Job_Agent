@@ -172,3 +172,121 @@ async def test_integrations_vault_encrypts_and_masks_keys(client: AsyncClient):
 
     del_res = await client.delete("/api/v1/integrations/greenhouse", headers=headers)
     assert del_res.status_code == 204
+
+
+@pytest.mark.asyncio
+async def test_linkedin_post_scrape_tailors_resume_and_attaches_docx(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+):
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("BREVO_API_KEY", "xkeysib-test-key")
+    monkeypatch.setenv("BREVO_SENDER_EMAIL", "alerts@autonomous-job-agent.ai")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "")
+    monkeypatch.setenv("GROQ_API_KEY", "")
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    monkeypatch.setenv("FIRECRAWL_API_KEY", "")
+    get_settings.cache_clear()
+
+    try:
+        reg = await client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "tailor@example.com",
+                "password": "StrongPassword123",
+                "full_name": "Surinder Kumar",
+            },
+        )
+        headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+
+        await client.put(
+            "/api/v1/profile",
+            headers=headers,
+            json={
+                "full_name": "Surinder Kumar",
+                "headline": "Full Stack Engineer",
+                "summary": "Built React, Node.js, MongoDB, and Python web platforms.",
+                "github_url": "https://github.com/SurinderTech",
+                "linkedin_url": "https://linkedin.com/in/surinder",
+                "portfolio_url": "https://surinder.dev",
+            },
+        )
+        docx_bytes = _make_docx_bytes(
+            [
+                "Surinder Kumar — Full Stack Engineer",
+                "Email: tailor@example.com | Phone: +91 9999999999",
+                "Skills: React, Node.js, MongoDB, HTML, CSS, Git, GitHub, Python",
+                "- Built responsive React + Node.js dashboards backed by MongoDB for 5k users.",
+            ]
+        )
+        await client.post(
+            "/api/v1/profile/resume",
+            headers=headers,
+            files={
+                "file": (
+                    "Master_CV.docx",
+                    docx_bytes,
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                )
+            },
+            data={"auto_fill": "true"},
+        )
+
+        with respx.mock(assert_all_called=True) as mock:
+            mock.get("https://www.linkedin.com/posts/hiring-fullstack-share-123/").respond(
+                200,
+                text=(
+                    "<html><head>"
+                    "<meta property='og:title' content='#hiring #fullstack | TechStack India' />"
+                    "<meta property='og:description' content='Techstack India is hiring a Full Stack Developer (Fresher). "
+                    "You will work with React, Node.js, MongoDB, HTML, and CSS. Send CV to hr@techstackindia.com' />"
+                    "</head><body>Sign in Join now</body></html>"
+                ),
+            )
+            brevo_mock = mock.post("https://api.brevo.com/v3/smtp/email").respond(
+                201, json={"messageId": "<tailored-msg-1>"}
+            )
+
+            insp = await client.post(
+                "/api/v1/agent/inspect-url",
+                headers=headers,
+                json={
+                    "url": "https://www.linkedin.com/posts/hiring-fullstack-share-123/",
+                    "auto_tailor": True,
+                },
+            )
+            assert insp.status_code == 200
+            data = insp.json()
+            assert data["job"]["company"] == "TechStack India"
+            assert "Full Stack Developer" in data["job"]["title"]
+            assert "hr@techstackindia.com" in data["job"]["recruiter_emails"]
+            assert "https://github.com/SurinderTech" in data["email_draft"]["body"]
+            assert data["tailored_resume"] is not None
+            assert data["tailored_resume"]["tailored_filename"].endswith(".docx")
+
+            tailored_b64 = data["tailored_resume"]["tailored_file_b64"]
+            tailored_name = data["tailored_resume"]["tailored_filename"]
+
+            sent = await client.post(
+                "/api/v1/agent/apply-email",
+                headers=headers,
+                json={
+                    "url": data["job"]["url"],
+                    "job_title": data["job"]["title"],
+                    "company": data["job"]["company"],
+                    "recipient_email": "hr@techstackindia.com",
+                    "subject": data["email_draft"]["subject"],
+                    "body": data["email_draft"]["body"],
+                    "attach_resume": True,
+                    "custom_attachment_b64": tailored_b64,
+                    "custom_attachment_filename": tailored_name,
+                },
+            )
+            assert sent.status_code == 200
+            assert sent.json()["resume_filename"] == tailored_name
+            sent_payload = json.loads(brevo_mock.calls[0].request.content.decode("utf-8"))
+            assert sent_payload["attachment"][0]["name"] == tailored_name
+            assert sent_payload["attachment"][0]["content"] == tailored_b64
+    finally:
+        get_settings.cache_clear()
+

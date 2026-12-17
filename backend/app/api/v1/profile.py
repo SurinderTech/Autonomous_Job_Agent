@@ -33,14 +33,18 @@ async def _get_or_create_profile(db: AsyncSession, user_id: str) -> CandidatePro
 
 
 async def _build_profile_response(
-    db: AsyncSession, profile: CandidateProfile
+    db: AsyncSession, profile: CandidateProfile, user: User | None = None
 ) -> ProfileResponse:
+    if user is None:
+        user = await db.get(User, profile.user_id)
     skills = (
         await db.scalars(select(CandidateSkill).where(CandidateSkill.user_id == profile.user_id))
     ).all()
     return ProfileResponse(
         id=profile.id,
         user_id=profile.user_id,
+        email=user.email if user else "",
+        full_name=user.full_name if user else "",
         headline=profile.headline,
         summary=profile.summary,
         experience_years=profile.experience_years,
@@ -86,11 +90,15 @@ async def update_profile(
     db: AsyncSession = Depends(get_db),
 ) -> ProfileResponse:
     profile = await _get_or_create_profile(db, current_user.id)
-    for field, value in payload.model_dump().items():
+    data = payload.model_dump()
+    full_name = data.pop("full_name", None)
+    if full_name is not None:
+        current_user.full_name = full_name.strip()
+    for field, value in data.items():
         setattr(profile, field, value)
     await db.commit()
     await db.refresh(profile)
-    return await _build_profile_response(db, profile)
+    return await _build_profile_response(db, profile, current_user)
 
 
 @router.post("/resume", response_model=ProfileResponse)

@@ -221,6 +221,19 @@ export interface FormPlanStep {
   error?: string;
 }
 
+export interface TailoredResumeResult {
+  tailored_filename: string;
+  tailored_file_b64: string;
+  tailored_text: string;
+  tailored_headline: string;
+  tailored_summary: string;
+  prioritized_skills: string[];
+  tailored_bullets: string[];
+  changes_made: string[];
+  ats_before: ATSReport;
+  ats_after: ATSReport;
+}
+
 export interface InspectUrlResult {
   job: {
     url: string;
@@ -240,6 +253,7 @@ export interface InspectUrlResult {
     subject: string;
     body: string;
   };
+  tailored_resume: TailoredResumeResult | null;
   form_plan: {
     url: string;
     platform: string;

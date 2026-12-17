@@ -16,6 +16,7 @@ from app.engine.direct_agent import (
     run_autonomous_discovery,
     scrape_job_posting_from_url,
 )
+from app.engine.resume_tailor import tailor_resume_to_jd
 from app.engine.url_security import UnsafeURLError
 from app.models.entities import (
     AgentActionLog,
@@ -30,6 +31,7 @@ from app.schemas.api import (
     ApplyByEmailRequest,
     AutoApplyRequest,
     InspectJobUrlRequest,
+    TailorResumeRequest,
 )
 from app.sources.base import NormalizedJob
 
@@ -156,14 +158,61 @@ async def inspect_job_url(
     except UnsafeURLError:
         form_plan = {"url": scraped["url"], "platform": "generic", "fields": [], "steps": []}
 
+    tailored_resume = None
+    if payload.auto_tailor and ((profile.resume_text or "").strip() or skills):
+        tailored_resume = await tailor_resume_to_jd(
+            current_user,
+            profile,
+            skills,
+            job_title=scraped["title"],
+            company=scraped["company"],
+            job_description=description,
+        )
+
     return {
         "job": {**scraped, "description": description},
         "ats_analysis": ats_analysis,
         "email_draft": email_draft,
+        "tailored_resume": tailored_resume,
         "form_plan": form_plan,
         "has_resume_file": bool(profile.resume_file_b64),
         "resume_filename": profile.resume_filename,
     }
+
+
+@router.post("/tailor-resume")
+async def tailor_resume_endpoint(
+    payload: TailorResumeRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    profile, skills = await _load_user_context(db, current_user)
+    if not (profile.resume_text or "").strip() and not skills:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Upload a resume or add skills first so the agent can tailor your resume.",
+        )
+
+    title = payload.job_title
+    company = payload.company
+    description = payload.job_description.strip()
+    if payload.url and not description:
+        try:
+            scraped = await scrape_job_posting_from_url(payload.url)
+            title = scraped.get("title") or title
+            company = scraped.get("company") or company
+            description = scraped.get("description") or description
+        except UnsafeURLError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    return await tailor_resume_to_jd(
+        current_user,
+        profile,
+        skills,
+        job_title=title,
+        company=company,
+        job_description=description,
+    )
 
 
 @router.post("/apply-email")
@@ -173,14 +222,24 @@ async def apply_via_email(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     profile, _ = await _load_user_context(db, current_user)
+    attachment_b64 = None
+    attachment_name = None
+    if payload.attach_resume:
+        if payload.custom_attachment_b64 and payload.custom_attachment_filename:
+            attachment_b64 = payload.custom_attachment_b64
+            attachment_name = payload.custom_attachment_filename
+        elif profile.resume_file_b64:
+            attachment_b64 = profile.resume_file_b64
+            attachment_name = profile.resume_filename or "resume.pdf"
+
     result = await send_job_application_email(
         recipient_email=str(payload.recipient_email),
         subject=payload.subject,
         body_text=payload.body,
         candidate_name=current_user.full_name or current_user.email,
         candidate_email=current_user.email,
-        resume_filename=profile.resume_filename if payload.attach_resume else None,
-        resume_file_b64=profile.resume_file_b64 if payload.attach_resume else None,
+        resume_filename=attachment_name,
+        resume_file_b64=attachment_b64,
     )
 
     target_url = (payload.url or f"mailto:{payload.recipient_email}").strip()
@@ -204,7 +263,7 @@ async def apply_via_email(
         recipient_email=str(payload.recipient_email),
         status="sent" if result.success else "failed",
         summary=(
-            f"Sent application email with resume to {payload.recipient_email}"
+            f"Sent application email with {attachment_name or 'no file'} to {payload.recipient_email}"
             if result.success
             else f"Email delivery failed: {result.error}"
         ),
@@ -213,8 +272,8 @@ async def apply_via_email(
             {
                 "step": 2,
                 "action": "attach_resume",
-                "status": "done" if (payload.attach_resume and profile.resume_file_b64) else "skipped",
-                "detail": profile.resume_filename or "No binary resume uploaded",
+                "status": "done" if attachment_b64 else "skipped",
+                "detail": attachment_name or "No resume file attached",
             },
             {
                 "step": 3,
@@ -223,7 +282,7 @@ async def apply_via_email(
                 "detail": result.provider_message_id or result.error or "",
             },
         ],
-        payload={"job_id": job_id, "attached_resume": bool(payload.attach_resume and profile.resume_file_b64)},
+        payload={"job_id": job_id, "attached_resume": bool(attachment_b64), "attachment_name": attachment_name},
     )
     db.add(action_log)
     await db.commit()
@@ -240,8 +299,8 @@ async def apply_via_email(
         "action_id": action_log.id,
         "job_id": job_id,
         "provider_message_id": result.provider_message_id,
-        "attached_resume": bool(payload.attach_resume and profile.resume_file_b64),
-        "resume_filename": profile.resume_filename,
+        "attached_resume": bool(attachment_b64),
+        "resume_filename": attachment_name,
         "message": f"Application email sent to {payload.recipient_email}.",
     }
 

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Bar,
@@ -15,7 +15,6 @@ import {
 import {
   ArrowUpRight,
   Bell,
-  Bookmark,
   Bot,
   Briefcase,
   CheckCircle2,
@@ -25,6 +24,7 @@ import {
   Radar,
   Send,
   Sparkles,
+  Upload,
 } from "lucide-react";
 import { AgentStartResult, apiFetch, DashboardData } from "@/lib/api";
 import { Badge, Button, Card, Input } from "@/components/ui";
@@ -33,14 +33,37 @@ import { formatRelativeTime, scoreBadgeColor } from "@/lib/utils";
 export default function OverviewPage() {
   const router = useRouter();
   const qc = useQueryClient();
+  const resumeInputRef = useRef<HTMLInputElement | null>(null);
   const [keywordsInput, setKeywordsInput] = useState("Python, FastAPI, AI Engineer");
   const [locationInput, setLocationInput] = useState("Remote");
   const [directUrl, setDirectUrl] = useState("");
   const [lastRun, setLastRun] = useState<AgentStartResult | null>(null);
+  const [resumeToast, setResumeToast] = useState<string | null>(null);
 
   const { data, isLoading, error } = useQuery({
     queryKey: ["dashboard"],
     queryFn: () => apiFetch<DashboardData>("/dashboard"),
+  });
+
+  const uploadResumeMutation = useMutation({
+    mutationFn: (file: File) => {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("auto_fill", "true");
+      return apiFetch<{ resume_filename?: string; ats_report?: { overall_score: number } }>(
+        "/profile/resume",
+        { method: "POST", body: fd }
+      );
+    },
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      qc.invalidateQueries({ queryKey: ["profile"] });
+      setResumeToast(
+        `Master resume uploaded: ${res.resume_filename || "Resume"} (ATS ${
+          res.ats_report?.overall_score ?? "—"
+        }/100).`
+      );
+    },
   });
 
   const startAgentMutation = useMutation({
@@ -101,11 +124,33 @@ export default function OverviewPage() {
             Launch live job discovery, test resume ATS fit, and auto-apply via Email or Playwright.
           </p>
         </div>
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Button
+            variant="secondary"
+            onClick={() => resumeInputRef.current?.click()}
+            disabled={uploadResumeMutation.isPending}
+          >
+            <Upload className="h-4 w-4" />
+            {uploadResumeMutation.isPending
+              ? "Uploading..."
+              : data.kpis.has_resume
+                ? "Replace Master Resume"
+                : "Upload Master Resume (PDF/DOCX)"}
+          </Button>
+          <input
+            ref={resumeInputRef}
+            type="file"
+            accept=".pdf,.docx,.txt,.md,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) uploadResumeMutation.mutate(f);
+            }}
+          />
           <Link href="/profile">
             <Button variant="secondary">
               <FileCheck2 className="h-4 w-4" />
-              {data.kpis.has_resume ? "Resume & ATS Lab" : "Upload Resume (PDF/DOCX)"}
+              ATS Lab
             </Button>
           </Link>
           <Link href="/agent">
@@ -116,6 +161,12 @@ export default function OverviewPage() {
           </Link>
         </div>
       </div>
+
+      {resumeToast && (
+        <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs text-emerald-300">
+          {resumeToast}
+        </div>
+      )}
 
       {/* Interactive Launch + Direct URL Bar */}
       <div className="grid gap-4 lg:grid-cols-2">
