@@ -34,6 +34,8 @@ async def _send_brevo_email(
     html_content: str,
     preview: str,
     *,
+    attachments: list[dict[str, str]] | None = None,
+    reply_to: dict[str, str] | None = None,
     client: httpx.AsyncClient | None = None,
 ) -> DeliveryResult:
     settings = get_settings()
@@ -47,12 +49,16 @@ async def _send_brevo_email(
         "api-key": settings.BREVO_API_KEY,
         "Content-Type": "application/json",
     }
-    payload = {
+    payload: dict[str, object] = {
         "sender": {"name": settings.BREVO_SENDER_NAME, "email": settings.BREVO_SENDER_EMAIL},
         "to": [{"email": recipient_email}],
         "subject": subject,
         "htmlContent": html_content,
     }
+    if attachments:
+        payload["attachment"] = attachments
+    if reply_to:
+        payload["replyTo"] = reply_to
     try:
         if client is not None:
             resp = await client.post(url, headers=headers, json=payload, timeout=15.0)
@@ -136,4 +142,48 @@ async def send_password_reset_email(
     preview = f"Password reset email -> {recipient_email}"
     return await _send_brevo_email(
         recipient_email, subject, html_content, preview, client=client
+    )
+
+
+async def send_job_application_email(
+    recipient_email: str,
+    subject: str,
+    body_text: str,
+    *,
+    candidate_name: str = "",
+    candidate_email: str | None = None,
+    resume_filename: str | None = None,
+    resume_file_b64: str | None = None,
+    client: httpx.AsyncClient | None = None,
+) -> DeliveryResult:
+    """Send a personalized job application email with the candidate's resume attached via Brevo."""
+    paragraphs = "".join(
+        f"<p style='margin:0 0 12px;line-height:1.6'>{html.escape(p.strip())}</p>"
+        for p in body_text.split("\n\n")
+        if p.strip()
+    )
+    if not paragraphs:
+        paragraphs = f"<p style='line-height:1.6'>{html.escape(body_text).replace(chr(10), '<br>')}</p>"
+    html_content = (
+        "<div style='font-family:Inter,Arial,sans-serif;max-width:640px;margin:0 auto;color:#0f172a;font-size:14px'>"
+        f"{paragraphs}"
+        "</div>"
+    )
+    attachments = None
+    if resume_file_b64 and resume_filename:
+        attachments = [{"name": resume_filename, "content": resume_file_b64}]
+    reply_to = (
+        {"email": candidate_email, "name": candidate_name or candidate_email}
+        if candidate_email
+        else None
+    )
+    preview = f"Application '{subject}' -> {recipient_email}"
+    return await _send_brevo_email(
+        recipient_email,
+        subject,
+        html_content,
+        preview,
+        attachments=attachments,
+        reply_to=reply_to,
+        client=client,
     )

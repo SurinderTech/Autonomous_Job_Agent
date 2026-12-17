@@ -72,8 +72,13 @@ class CandidateProfile(Base, TimestampMixin):
         JSON, default=list, nullable=False
     )
     resume_filename: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    resume_content_type: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    resume_file_b64: Mapped[str | None] = mapped_column(Text, nullable=True)
     resume_storage_path: Mapped[str | None] = mapped_column(String(512), nullable=True)
     resume_text: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    phone: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    location: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    ats_report: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     portfolio_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
     github_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
     linkedin_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
@@ -389,3 +394,45 @@ class SystemLog(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, index=True, nullable=False
     )
+
+
+class UserIntegration(Base, TimestampMixin):
+    """Encrypted per-user API keys for job boards, LLMs, email, and Playwright runners."""
+
+    __tablename__ = "user_integrations"
+    __table_args__ = (
+        UniqueConstraint("user_id", "provider", name="uq_user_integration_provider"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    provider: Mapped[str] = mapped_column(String(64), nullable=False)
+    encrypted_key: Mapped[str] = mapped_column(Text, nullable=False)
+    key_hint: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    extra_config: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    is_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+
+class AgentActionLog(Base, TimestampMixin):
+    """Persists autonomous discovery runs, direct URL email applies, and step-by-step Playwright runs."""
+
+    __tablename__ = "agent_action_logs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    action_type: Mapped[str] = mapped_column(
+        String(32), index=True, nullable=False
+    )  # discovery, email_apply, auto_apply, ats_audit
+    target_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    job_title: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    company: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    recipient_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    status: Mapped[str] = mapped_column(String(32), default="completed", nullable=False)
+    summary: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    steps: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    screenshot_b64: Mapped[str | None] = mapped_column(Text, nullable=True)

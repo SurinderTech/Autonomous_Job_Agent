@@ -121,8 +121,20 @@ export interface DashboardData {
     applied_jobs: number;
     alerts_sent: number;
     active_sources: number;
+    ats_score?: number | null;
+    has_resume?: boolean;
+    resume_filename?: string | null;
   };
   score_distribution: { range: string; count: number }[];
+  recent_agent_actions?: {
+    id: string;
+    action_type: string;
+    job_title: string | null;
+    company: string | null;
+    status: string;
+    summary: string;
+    created_at: string;
+  }[];
   top_matches: {
     match_id: string;
     job_id: string;
@@ -135,4 +147,130 @@ export interface DashboardData {
     apply_url: string;
     discovered_at: string;
   }[];
+}
+
+export interface ATSReport {
+  overall_score: number;
+  verdict: string;
+  word_count: number;
+  bullet_count: number;
+  metric_count: number;
+  breakdown: Record<string, { score: number; max: number }>;
+  present_sections: string[];
+  missing_sections: string[];
+  detected_skills: string[];
+  target_job_title?: string | null;
+  target_job_url?: string | null;
+  jd_match_score?: number | null;
+  matched_keywords: string[];
+  missing_keywords: string[];
+  issues: string[];
+  recommendations: string[];
+  tailoring_tips: string[];
+  analyzed_at: string;
+}
+
+export interface AgentStartResult {
+  run_id: string;
+  status: string;
+  summary: string;
+  polled_sources: number;
+  jobs_fetched: number;
+  jobs_created: number;
+  jobs_deduplicated: number;
+  steps: {
+    step: number;
+    source: string;
+    adapter: string;
+    status: string;
+    jobs_fetched: number;
+    jobs_created: number;
+    jobs_deduplicated: number;
+    duration_ms: number | null;
+    error: string | null;
+  }[];
+  top_matches: {
+    job_id: string;
+    title: string;
+    company: string;
+    location: string | null;
+    overall_score: number;
+    apply_url: string;
+    primary_source: string;
+  }[];
+  ran_at: string;
+}
+
+export interface FormPlanField {
+  key: string;
+  label: string;
+  type: string;
+  selector: string;
+  value: string;
+}
+
+export interface FormPlanStep {
+  step: number;
+  action: string;
+  key?: string;
+  label?: string;
+  selector?: string;
+  value?: string;
+  detail?: string;
+  status: string;
+  error?: string;
+}
+
+export interface InspectUrlResult {
+  job: {
+    url: string;
+    status_code: number;
+    blocked_reason: string | null;
+    title: string;
+    company: string;
+    location: string;
+    description: string;
+    extracted_skills: string[];
+    recruiter_emails: string[];
+    apply_url: string;
+    has_direct_form: boolean;
+  };
+  ats_analysis: ATSReport | null;
+  email_draft: {
+    subject: string;
+    body: string;
+  };
+  form_plan: {
+    url: string;
+    platform: string;
+    fields: FormPlanField[];
+    steps: FormPlanStep[];
+  };
+  has_resume_file: boolean;
+  resume_filename: string | null;
+}
+
+export interface AutoApplyResult {
+  action_id: string;
+  job_id: string | null;
+  url: string;
+  platform: string;
+  fields: FormPlanField[];
+  steps: FormPlanStep[];
+  status: string;
+  executed: boolean;
+  message: string;
+  screenshot_b64: string | null;
+}
+
+export interface IntegrationStatus {
+  provider: string;
+  label: string;
+  category: string;
+  docs_hint: string;
+  source: string;
+  is_configured: boolean;
+  is_enabled: boolean;
+  key_hint: string;
+  extra_config: Record<string, unknown>;
 }

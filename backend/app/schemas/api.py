@@ -75,6 +75,8 @@ class ProfileUpdate(BaseModel):
     summary: str = ""
     experience_years: float = Field(default=0.0, ge=0.0, le=60.0)
     experience_level: str = "entry-level"
+    phone: str | None = Field(default=None, max_length=64)
+    location: str | None = Field(default=None, max_length=255)
     education: list[dict[str, Any]] = Field(default_factory=list)
     experience_history: list[dict[str, Any]] = Field(default_factory=list)
     portfolio_url: str | None = None
@@ -86,7 +88,10 @@ class ProfileResponse(ProfileUpdate):
     id: str
     user_id: str
     resume_filename: str | None = None
+    resume_content_type: str | None = None
+    has_resume_file: bool = False
     resume_text: str = ""
+    ats_report: dict[str, Any] | None = None
     skills: list[SkillResponse] = Field(default_factory=list)
 
 
@@ -256,3 +261,57 @@ class NotificationLogResponse(BaseModel):
     sent_at: datetime | None = None
     latency_seconds: float | None = None
     created_at: datetime
+
+
+# --- ATS, Agent & Auto-Apply ---
+class ATSAnalyzeRequest(BaseModel):
+    resume_text: str | None = None
+    target_job_title: str | None = Field(default=None, max_length=255)
+    target_job_description: str | None = None
+    target_job_url: str | None = None
+
+
+class AgentStartRequest(BaseModel):
+    keywords: list[str] = Field(default_factory=list)
+    location: str | None = Field(default=None, max_length=255)
+    source_adapters: list[str] = Field(default_factory=list)
+
+
+class InspectJobUrlRequest(BaseModel):
+    url: str = Field(min_length=5, max_length=1024)
+    custom_description: str | None = None
+    custom_notes: str = ""
+
+
+class ApplyByEmailRequest(BaseModel):
+    url: str | None = Field(default=None, max_length=1024)
+    job_title: str = Field(min_length=1, max_length=255)
+    company: str = Field(min_length=1, max_length=255)
+    recipient_email: EmailStr
+    subject: str = Field(min_length=1, max_length=255)
+    body: str = Field(min_length=10)
+    attach_resume: bool = True
+
+
+class AutoApplyRequest(BaseModel):
+    url: str = Field(min_length=5, max_length=1024)
+    custom_answers: dict[str, str] = Field(default_factory=dict)
+    submit: bool = False
+
+
+class IntegrationUpsertRequest(BaseModel):
+    api_key: str = Field(min_length=1, max_length=1024)
+    extra_config: dict[str, Any] = Field(default_factory=dict)
+    is_enabled: bool = True
+
+
+class IntegrationStatusResponse(BaseModel):
+    provider: str
+    label: str
+    category: str
+    docs_hint: str
+    source: str  # env | user | none
+    is_configured: bool
+    is_enabled: bool
+    key_hint: str = ""
+    extra_config: dict[str, Any] = Field(default_factory=dict)

@@ -1,0 +1,325 @@
+from datetime import datetime, timezone
+import hashlib
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_current_user
+from app.db.session import get_db
+from app.engine.ats_analyzer import analyze_resume_ats
+from app.engine.auto_apply import execute_playwright_auto_apply, inspect_application_form
+from app.engine.deduplicator import upsert_canonical_job
+from app.engine.direct_agent import (
+    draft_application_email,
+    run_autonomous_discovery,
+    scrape_job_posting_from_url,
+)
+from app.engine.url_security import UnsafeURLError
+from app.models.entities import (
+    AgentActionLog,
+    ApplicationTracking,
+    CandidateProfile,
+    CandidateSkill,
+    User,
+)
+from app.notifications.email import send_job_application_email
+from app.schemas.api import (
+    AgentStartRequest,
+    ApplyByEmailRequest,
+    AutoApplyRequest,
+    InspectJobUrlRequest,
+)
+from app.sources.base import NormalizedJob
+
+router = APIRouter(prefix="/agent", tags=["agent"])
+
+
+async def _load_user_context(db: AsyncSession, user: User):
+    profile = await db.scalar(
+        select(CandidateProfile).where(CandidateProfile.user_id == user.id)
+    )
+    if profile is None:
+        profile = CandidateProfile(user_id=user.id)
+        db.add(profile)
+        await db.commit()
+        await db.refresh(profile)
+    skills = list(
+        (
+            await db.scalars(select(CandidateSkill).where(CandidateSkill.user_id == user.id))
+        ).all()
+    )
+    return profile, skills
+
+
+async def _record_applied_job(
+    db: AsyncSession,
+    user: User,
+    *,
+    title: str,
+    company: str,
+    apply_url: str,
+    description: str = "",
+    notes: str = "",
+) -> str:
+    ext_id = hashlib.sha256(apply_url.encode("utf-8")).hexdigest()[:24]
+    norm = NormalizedJob(
+        external_id=ext_id,
+        title=title or "Target Role",
+        company=company or "Direct Career Page",
+        description=description,
+        source="direct_agent",
+        apply_url=apply_url,
+    )
+    job, _ = await upsert_canonical_job(db, norm, source_id=None)
+    tracking = await db.scalar(
+        select(ApplicationTracking).where(
+            ApplicationTracking.user_id == user.id,
+            ApplicationTracking.job_id == job.id,
+        )
+    )
+    now = datetime.now(timezone.utc)
+    if tracking is None:
+        tracking = ApplicationTracking(
+            user_id=user.id,
+            job_id=job.id,
+            status="applied",
+            notes=notes,
+            applied_at=now,
+        )
+        db.add(tracking)
+    else:
+        tracking.status = "applied"
+        tracking.notes = notes or tracking.notes
+        tracking.applied_at = tracking.applied_at or now
+    await db.flush()
+    return job.id
+
+
+@router.post("/start")
+async def start_autonomous_agent(
+    payload: AgentStartRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    return await run_autonomous_discovery(
+        db,
+        current_user,
+        keywords=payload.keywords,
+        location=payload.location,
+        source_adapters=payload.source_adapters or None,
+    )
+
+
+@router.post("/inspect-url")
+async def inspect_job_url(
+    payload: InspectJobUrlRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    profile, skills = await _load_user_context(db, current_user)
+    try:
+        scraped = await scrape_job_posting_from_url(payload.url)
+    except UnsafeURLError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    description = (payload.custom_description or "").strip() or scraped["description"]
+    ats_analysis = None
+    if (profile.resume_text or "").strip():
+        ats_analysis = await analyze_resume_ats(
+            profile.resume_text,
+            profile,
+            skills,
+            target_job_title=scraped["title"],
+            target_job_description=description,
+            target_job_url=scraped["url"],
+        )
+
+    email_draft = await draft_application_email(
+        current_user,
+        profile,
+        skills,
+        job_title=scraped["title"],
+        company=scraped["company"],
+        job_description=description,
+        custom_notes=payload.custom_notes,
+    )
+
+    try:
+        form_plan = await inspect_application_form(
+            scraped.get("apply_url") or scraped["url"],
+            current_user,
+            profile,
+            skills,
+        )
+    except UnsafeURLError:
+        form_plan = {"url": scraped["url"], "platform": "generic", "fields": [], "steps": []}
+
+    return {
+        "job": {**scraped, "description": description},
+        "ats_analysis": ats_analysis,
+        "email_draft": email_draft,
+        "form_plan": form_plan,
+        "has_resume_file": bool(profile.resume_file_b64),
+        "resume_filename": profile.resume_filename,
+    }
+
+
+@router.post("/apply-email")
+async def apply_via_email(
+    payload: ApplyByEmailRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    profile, _ = await _load_user_context(db, current_user)
+    result = await send_job_application_email(
+        recipient_email=str(payload.recipient_email),
+        subject=payload.subject,
+        body_text=payload.body,
+        candidate_name=current_user.full_name or current_user.email,
+        candidate_email=current_user.email,
+        resume_filename=profile.resume_filename if payload.attach_resume else None,
+        resume_file_b64=profile.resume_file_b64 if payload.attach_resume else None,
+    )
+
+    target_url = (payload.url or f"mailto:{payload.recipient_email}").strip()
+    job_id = None
+    if result.success and target_url.startswith(("http://", "https://")):
+        job_id = await _record_applied_job(
+            db,
+            current_user,
+            title=payload.job_title,
+            company=payload.company,
+            apply_url=target_url,
+            notes=f"Applied via Email ({payload.recipient_email})",
+        )
+
+    action_log = AgentActionLog(
+        user_id=current_user.id,
+        action_type="email_apply",
+        target_url=target_url,
+        job_title=payload.job_title,
+        company=payload.company,
+        recipient_email=str(payload.recipient_email),
+        status="sent" if result.success else "failed",
+        summary=(
+            f"Sent application email with resume to {payload.recipient_email}"
+            if result.success
+            else f"Email delivery failed: {result.error}"
+        ),
+        steps=[
+            {"step": 1, "action": "draft_email", "status": "done", "detail": payload.subject},
+            {
+                "step": 2,
+                "action": "attach_resume",
+                "status": "done" if (payload.attach_resume and profile.resume_file_b64) else "skipped",
+                "detail": profile.resume_filename or "No binary resume uploaded",
+            },
+            {
+                "step": 3,
+                "action": "send_brevo",
+                "status": "done" if result.success else "failed",
+                "detail": result.provider_message_id or result.error or "",
+            },
+        ],
+        payload={"job_id": job_id, "attached_resume": bool(payload.attach_resume and profile.resume_file_b64)},
+    )
+    db.add(action_log)
+    await db.commit()
+    await db.refresh(action_log)
+
+    if not result.success:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=result.error or "Failed to send application email.",
+        )
+
+    return {
+        "ok": True,
+        "action_id": action_log.id,
+        "job_id": job_id,
+        "provider_message_id": result.provider_message_id,
+        "attached_resume": bool(payload.attach_resume and profile.resume_file_b64),
+        "resume_filename": profile.resume_filename,
+        "message": f"Application email sent to {payload.recipient_email}.",
+    }
+
+
+@router.post("/auto-apply")
+async def run_auto_apply(
+    payload: AutoApplyRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    profile, skills = await _load_user_context(db, current_user)
+    try:
+        result = await execute_playwright_auto_apply(
+            payload.url,
+            current_user,
+            profile,
+            skills,
+            custom_answers=payload.custom_answers,
+            submit=payload.submit,
+        )
+    except UnsafeURLError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    job_id = None
+    if result.get("status") == "submitted":
+        job_id = await _record_applied_job(
+            db,
+            current_user,
+            title="Auto-Applied Role",
+            company=result.get("platform", "career_page").title(),
+            apply_url=result["url"],
+            notes="Submitted via Playwright Auto-Apply",
+        )
+
+    log = AgentActionLog(
+        user_id=current_user.id,
+        action_type="auto_apply",
+        target_url=result["url"],
+        company=result.get("platform"),
+        status=result["status"],
+        summary=result.get("message", ""),
+        steps=result.get("steps", []),
+        payload={"job_id": job_id, "fields": result.get("fields", []), "executed": result.get("executed", False)},
+        screenshot_b64=result.get("screenshot_b64"),
+    )
+    db.add(log)
+    await db.commit()
+    await db.refresh(log)
+
+    return {**result, "action_id": log.id, "job_id": job_id}
+
+
+@router.get("/history")
+async def get_agent_history(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict[str, Any]]:
+    rows = (
+        await db.scalars(
+            select(AgentActionLog)
+            .where(AgentActionLog.user_id == current_user.id)
+            .order_by(AgentActionLog.created_at.desc())
+            .limit(20)
+        )
+    ).all()
+    return [
+        {
+            "id": r.id,
+            "action_type": r.action_type,
+            "target_url": r.target_url,
+            "job_title": r.job_title,
+            "company": r.company,
+            "recipient_email": r.recipient_email,
+            "status": r.status,
+            "summary": r.summary,
+            "steps": r.steps,
+            "has_screenshot": bool(r.screenshot_b64),
+            "created_at": r.created_at,
+        }
+        for r in rows
+    ]

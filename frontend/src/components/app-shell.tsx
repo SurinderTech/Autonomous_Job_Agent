@@ -6,29 +6,31 @@ import {
   Activity,
   Bell,
   Bookmark,
+  Bot,
   Briefcase,
   CheckSquare,
+  FileText,
   LayoutDashboard,
   LogOut,
   Radar,
   Settings,
   Sliders,
-  UserCircle,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { getAuthToken, setAuthToken } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 const NAV_ITEMS = [
-  { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
+  { href: "/dashboard", label: "Command Center", icon: LayoutDashboard },
+  { href: "/agent", label: "Agent Studio", icon: Bot },
+  { href: "/profile", label: "Resume & ATS", icon: FileText },
   { href: "/jobs", label: "Discover Jobs", icon: Briefcase },
-  { href: "/profile", label: "My Profile", icon: UserCircle },
   { href: "/preferences", label: "Preferences", icon: Sliders },
   { href: "/sources", label: "Sources", icon: Radar },
   { href: "/saved", label: "Saved Jobs", icon: Bookmark },
   { href: "/applications", label: "Applications", icon: CheckSquare },
   { href: "/notifications", label: "Notifications", icon: Bell },
-  { href: "/settings", label: "Settings", icon: Settings },
+  { href: "/settings", label: "Settings & Keys", icon: Settings },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -115,9 +117,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             Autonomous_Job_Agent
           </Link>
           <div className="flex gap-3 text-xs text-slate-300">
+            <Link href="/agent">Agent</Link>
+            <Link href="/profile">ATS</Link>
             <Link href="/jobs">Jobs</Link>
-            <Link href="/sources">Sources</Link>
-            <Link href="/profile">Profile</Link>
+            <Link href="/settings">Keys</Link>
           </div>
         </header>
         <main className="flex-1 p-6 lg:p-8 max-w-7xl w-full mx-auto">{children}</main>

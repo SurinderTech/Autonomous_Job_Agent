@@ -47,6 +47,9 @@ const MARQUEE_PLATFORMS = [
   "Gemini",
   "Brevo Email",
   "Meta WhatsApp",
+  "PDF & DOCX ATS Lab",
+  "Playwright Auto-Apply",
+  "Browserless CDP",
   "PostgreSQL 16",
   "Celery + Redis",
 ];
@@ -96,9 +99,9 @@ export function HeroSection({ isAuthenticated }: { isAuthenticated: boolean }) {
             </h1>
 
             <p className="max-w-xl text-base leading-relaxed text-slate-600 sm:text-lg">
-              Monitor 10 ATS boards, aggregators, RSS feeds, and Firecrawl v2 career
-              pages on autopilot. Deduplicate noisy cross-posts, score fit across 6
-              criteria, and receive instant WhatsApp &amp; Email alerts.
+              Upload your PDF/DOCX resume for instant ATS testing, monitor 10 ATS boards
+              (Greenhouse, Lever, Ashby, Workable) &amp; Firecrawl v2, and auto-apply via
+              tailored Email with Resume or step-by-step Playwright automation.
             </p>
 
             <div className="flex flex-wrap items-center gap-3.5 pt-1">
@@ -122,15 +125,15 @@ export function HeroSection({ isAuthenticated }: { isAuthenticated: boolean }) {
             <div className="flex flex-wrap items-center gap-x-6 gap-y-2 pt-1 text-xs font-medium text-slate-500">
               <span className="inline-flex items-center gap-1.5">
                 <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                Self-hosted PostgreSQL + Redis
+                PDF/DOCX ATS Lab + Encrypted Key Vault
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <ShieldCheck className="h-4 w-4 text-violet-600" />
-                SSRF &amp; prompt-injection guarded
+                Email w/ Resume + Playwright Auto-Apply
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <BellRing className="h-4 w-4 text-sky-600" />
-                Quiet hours + daily rate cap
+                Greenhouse · Lever · Ashby · Firecrawl
               </span>
             </div>
           </div>

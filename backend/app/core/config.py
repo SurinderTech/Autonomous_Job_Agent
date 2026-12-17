@@ -97,13 +97,23 @@ class Settings(BaseSettings):
             return _DEV_CORS_ORIGIN_REGEX
         return None
 
-    # Job Source APIs
+    # Job Source & ATS APIs
     ADZUNA_APP_ID: str = ""
     ADZUNA_APP_KEY: str = ""
     JOOBLE_API_KEY: str = ""
     BRAVE_SEARCH_API_KEY: str = ""
     SERPAPI_API_KEY: str = ""
     FIRECRAWL_API_KEY: str = ""
+    GREENHOUSE_API_KEY: str = ""
+    LEVER_API_KEY: str = ""
+    ASHBY_API_KEY: str = ""
+    SMARTRECRUITERS_API_KEY: str = ""
+    WORKABLE_API_TOKEN: str = ""
+
+    # Browser Automation / Playwright Auto-Apply
+    PLAYWRIGHT_WS_ENDPOINT: str = ""
+    BROWSERLESS_API_KEY: str = ""
+    AUTO_APPLY_ENABLED: bool = True
 
     # LLM Providers (LiteLLM compatible)
     LLM_MODEL: str = "openrouter/openai/gpt-4o-mini"

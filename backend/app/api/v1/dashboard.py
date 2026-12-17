@@ -7,7 +7,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_user
 from app.db.session import get_db
 from app.models.entities import (
+    AgentActionLog,
     ApplicationTracking,
+    CandidateProfile,
     Job,
     JobMatch,
     JobSource,
@@ -90,6 +92,18 @@ async def get_dashboard_overview(
         {"range": "<60", "count": sum(1 for s in all_scores if s < 60)},
     ]
 
+    profile = await db.scalar(
+        select(CandidateProfile).where(CandidateProfile.user_id == current_user.id)
+    )
+    recent_actions = (
+        await db.scalars(
+            select(AgentActionLog)
+            .where(AgentActionLog.user_id == current_user.id)
+            .order_by(AgentActionLog.created_at.desc())
+            .limit(6)
+        )
+    ).all()
+
     return {
         "kpis": {
             "total_jobs": total_jobs,
@@ -98,8 +112,27 @@ async def get_dashboard_overview(
             "applied_jobs": applied_count,
             "alerts_sent": alerts_sent,
             "active_sources": active_sources,
+            "ats_score": (
+                profile.ats_report.get("overall_score")
+                if profile and isinstance(profile.ats_report, dict)
+                else None
+            ),
+            "has_resume": bool(profile and (profile.resume_file_b64 or profile.resume_text)),
+            "resume_filename": profile.resume_filename if profile else None,
         },
         "score_distribution": buckets,
+        "recent_agent_actions": [
+            {
+                "id": a.id,
+                "action_type": a.action_type,
+                "job_title": a.job_title,
+                "company": a.company,
+                "status": a.status,
+                "summary": a.summary,
+                "created_at": a.created_at,
+            }
+            for a in recent_actions
+        ],
         "top_matches": [
             {
                 "match_id": m.id,

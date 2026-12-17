@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Bar,
   BarChart,
@@ -10,19 +12,59 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { ArrowUpRight, Bell, Bookmark, Briefcase, Radar, Sparkles } from "lucide-react";
-import { apiFetch, DashboardData } from "@/lib/api";
-import { Badge, Card } from "@/components/ui";
+import {
+  ArrowUpRight,
+  Bell,
+  Bookmark,
+  Bot,
+  Briefcase,
+  CheckCircle2,
+  FileCheck2,
+  Link2,
+  Play,
+  Radar,
+  Send,
+  Sparkles,
+} from "lucide-react";
+import { AgentStartResult, apiFetch, DashboardData } from "@/lib/api";
+import { Badge, Button, Card, Input } from "@/components/ui";
 import { formatRelativeTime, scoreBadgeColor } from "@/lib/utils";
 
 export default function OverviewPage() {
+  const router = useRouter();
+  const qc = useQueryClient();
+  const [keywordsInput, setKeywordsInput] = useState("Python, FastAPI, AI Engineer");
+  const [locationInput, setLocationInput] = useState("Remote");
+  const [directUrl, setDirectUrl] = useState("");
+  const [lastRun, setLastRun] = useState<AgentStartResult | null>(null);
+
   const { data, isLoading, error } = useQuery({
     queryKey: ["dashboard"],
     queryFn: () => apiFetch<DashboardData>("/dashboard"),
   });
 
+  const startAgentMutation = useMutation({
+    mutationFn: () =>
+      apiFetch<AgentStartResult>("/agent/start", {
+        method: "POST",
+        body: JSON.stringify({
+          keywords: keywordsInput
+            .split(",")
+            .map((k) => k.trim())
+            .filter(Boolean),
+          location: locationInput.trim() || null,
+        }),
+      }),
+    onSuccess: (res) => {
+      setLastRun(res);
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      qc.invalidateQueries({ queryKey: ["jobs"] });
+      qc.invalidateQueries({ queryKey: ["sources"] });
+    },
+  });
+
   if (isLoading) {
-    return <div className="text-sm text-slate-400">Loading dashboard overview...</div>;
+    return <div className="text-sm text-slate-400">Loading command center...</div>;
   }
   if (error || !data) {
     return (
@@ -35,31 +77,164 @@ export default function OverviewPage() {
   const statCards = [
     { label: "Active Jobs", value: data.kpis.total_jobs, icon: Briefcase },
     { label: "Strong Matches (75+)", value: data.kpis.strong_matches, icon: Sparkles },
+    {
+      label: "Resume ATS Score",
+      value:
+        data.kpis.ats_score !== null && data.kpis.ats_score !== undefined
+          ? `${data.kpis.ats_score}/100`
+          : "Upload",
+      icon: FileCheck2,
+    },
+    { label: "Applied", value: data.kpis.applied_jobs, icon: Send },
     { label: "Alerts Sent", value: data.kpis.alerts_sent, icon: Bell },
-    { label: "Saved Jobs", value: data.kpis.saved_jobs, icon: Bookmark },
     { label: "Active Sources", value: data.kpis.active_sources, icon: Radar },
   ];
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-white">Overview</h1>
-        <p className="text-sm text-slate-400">
-          Real-time job discovery, AI match scores, and alert delivery health.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-white">
+            Autonomous Agent Command Center
+          </h1>
+          <p className="text-sm text-slate-400">
+            Launch live job discovery, test resume ATS fit, and auto-apply via Email or Playwright.
+          </p>
+        </div>
+        <div className="flex items-center gap-2.5">
+          <Link href="/profile">
+            <Button variant="secondary">
+              <FileCheck2 className="h-4 w-4" />
+              {data.kpis.has_resume ? "Resume & ATS Lab" : "Upload Resume (PDF/DOCX)"}
+            </Button>
+          </Link>
+          <Link href="/agent">
+            <Button>
+              <Bot className="h-4 w-4" />
+              Open Agent Studio
+            </Button>
+          </Link>
+        </div>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      {/* Interactive Launch + Direct URL Bar */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card className="space-y-3 border-sky-500/30 bg-gradient-to-br from-[#0e1420] to-[#0b1324]">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 text-sm font-semibold text-white">
+              <Bot className="h-4 w-4 text-sky-400" />
+              Start Autonomous Job Discovery
+            </div>
+            <Badge className="border-emerald-500/30 bg-emerald-500/10 text-emerald-300">
+              Live Pipeline
+            </Badge>
+          </div>
+          <p className="text-xs text-slate-400">
+            Polls enabled ATS &amp; search sources, deduplicates listings, scores match against your
+            resume, and updates your feed immediately.
+          </p>
+          <div className="grid gap-2.5 sm:grid-cols-3">
+            <Input
+              className="sm:col-span-2"
+              value={keywordsInput}
+              onChange={(e) => setKeywordsInput(e.target.value)}
+              placeholder="Target roles/skills (comma-separated)"
+            />
+            <Input
+              value={locationInput}
+              onChange={(e) => setLocationInput(e.target.value)}
+              placeholder="Location (e.g. Remote)"
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              onClick={() => startAgentMutation.mutate()}
+              disabled={startAgentMutation.isPending}
+            >
+              <Play className="h-4 w-4" />
+              {startAgentMutation.isPending ? "Agent Running..." : "Start Finding Jobs"}
+            </Button>
+            {data.kpis.resume_filename && (
+              <span className="text-xs text-slate-400">
+                Active resume: <span className="text-slate-200">{data.kpis.resume_filename}</span>
+              </span>
+            )}
+          </div>
+          {startAgentMutation.isError && (
+            <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+              {(startAgentMutation.error as Error).message}
+            </div>
+          )}
+          {lastRun && (
+            <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-200 space-y-1.5">
+              <div className="flex items-center gap-1.5 font-semibold">
+                <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                {lastRun.summary}
+              </div>
+              <div className="flex flex-wrap gap-2 pt-1">
+                {lastRun.steps.map((st) => (
+                  <Badge key={st.step} className="border-slate-700 bg-[#0b0f17] text-slate-300">
+                    {st.source}: +{st.jobs_created} new ({st.jobs_fetched} fetched)
+                  </Badge>
+                ))}
+              </div>
+            </div>
+          )}
+        </Card>
+
+        <Card className="space-y-3 border-violet-500/30 bg-gradient-to-br from-[#0e1420] to-[#151029]">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 text-sm font-semibold text-white">
+              <Link2 className="h-4 w-4 text-violet-400" />
+              Direct LinkedIn / Career Page Apply
+            </div>
+            <Badge className="border-violet-500/30 bg-violet-500/10 text-violet-300">
+              Email + Playwright
+            </Badge>
+          </div>
+          <p className="text-xs text-slate-400">
+            Paste any LinkedIn job post, Greenhouse/Lever/Ashby link, or company career page. The
+            agent scrapes the role, checks your ATS score, drafts a tailored &ldquo;Dear Hiring
+            Team&rdquo; email with your resume attached, or auto-fills the form step-by-step.
+          </p>
+          <div className="flex flex-col gap-2.5 sm:flex-row">
+            <Input
+              value={directUrl}
+              onChange={(e) => setDirectUrl(e.target.value)}
+              placeholder="https://www.linkedin.com/jobs/view/... or https://boards.greenhouse.io/..."
+            />
+            <Button
+              onClick={() => {
+                const q = directUrl.trim()
+                  ? `/agent?tab=url&url=${encodeURIComponent(directUrl.trim())}`
+                  : "/agent?tab=url";
+                router.push(q);
+              }}
+              className="shrink-0 bg-violet-600 hover:bg-violet-500"
+            >
+              Inspect &amp; Apply
+            </Button>
+          </div>
+          <div className="flex flex-wrap gap-3 text-xs text-slate-400">
+            <Link href="/settings" className="text-sky-400 hover:underline">
+              Configure Greenhouse, Firecrawl, Brevo &amp; Browserless keys →
+            </Link>
+          </div>
+        </Card>
+      </div>
+
+      {/* KPI Strip */}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
         {statCards.map((s) => {
           const Icon = s.icon;
           return (
             <Card key={s.label} className="flex items-center justify-between">
               <div>
                 <div className="text-xs text-slate-400">{s.label}</div>
-                <div className="mt-1 text-2xl font-bold text-white">{s.value}</div>
+                <div className="mt-1 text-xl font-bold text-white">{s.value}</div>
               </div>
               <div className="rounded-lg bg-sky-500/10 p-2.5 text-sky-400">
-                <Icon className="h-5 w-5" />
+                <Icon className="h-4 w-4" />
               </div>
             </Card>
           );
@@ -67,24 +242,61 @@ export default function OverviewPage() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-5">
-        <Card className="lg:col-span-2">
-          <h2 className="mb-4 text-sm font-semibold text-white">Match Score Distribution</h2>
-          <div className="h-60 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={data.score_distribution}>
-                <XAxis dataKey="range" stroke="#94a3b8" fontSize={12} />
-                <YAxis stroke="#94a3b8" fontSize={12} allowDecimals={false} />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: "#0e1420",
-                    borderColor: "#334155",
-                    borderRadius: "8px",
-                    color: "#f8fafc",
-                  }}
-                />
-                <Bar dataKey="count" fill="#38bdf8" radius={[6, 6, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
+        <Card className="lg:col-span-2 space-y-5">
+          <div>
+            <h2 className="mb-3 text-sm font-semibold text-white">Match Score Distribution</h2>
+            <div className="h-52 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={data.score_distribution}>
+                  <XAxis dataKey="range" stroke="#94a3b8" fontSize={12} />
+                  <YAxis stroke="#94a3b8" fontSize={12} allowDecimals={false} />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: "#0e1420",
+                      borderColor: "#334155",
+                      borderRadius: "8px",
+                      color: "#f8fafc",
+                    }}
+                  />
+                  <Bar dataKey="count" fill="#38bdf8" radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          <div>
+            <div className="mb-2 flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-white">Recent Agent Activity</h2>
+              <Link href="/agent?tab=history" className="text-xs text-sky-400 hover:underline">
+                Full log
+              </Link>
+            </div>
+            {!data.recent_agent_actions || data.recent_agent_actions.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-slate-700 p-4 text-xs text-slate-400">
+                No agent runs yet. Click &ldquo;Start Finding Jobs&rdquo; above to launch your first
+                autonomous run.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {data.recent_agent_actions.map((act) => (
+                  <div
+                    key={act.id}
+                    className="rounded-lg border border-slate-800 bg-[#0b0f17] p-2.5 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold uppercase tracking-wide text-sky-300">
+                        {act.action_type.replace("_", " ")}
+                      </span>
+                      <Badge>{act.status}</Badge>
+                    </div>
+                    <div className="mt-1 text-slate-300 line-clamp-2">{act.summary}</div>
+                    <div className="mt-1 text-[11px] text-slate-500">
+                      {formatRelativeTime(act.created_at)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </Card>
 
@@ -97,11 +309,13 @@ export default function OverviewPage() {
           </div>
           {data.top_matches.length === 0 ? (
             <div className="rounded-lg border border-dashed border-slate-700 p-6 text-center text-sm text-slate-400">
-              No matched jobs yet. Add company monitors in{" "}
+              No matched jobs yet. Click{" "}
+              <span className="font-semibold text-sky-400">Start Finding Jobs</span> above or add
+              company monitors in{" "}
               <Link href="/sources" className="text-sky-400 underline">
                 Sources
-              </Link>{" "}
-              and run a crawl.
+              </Link>
+              .
             </div>
           ) : (
             <div className="space-y-3">
@@ -126,13 +340,19 @@ export default function OverviewPage() {
                     <Badge className={scoreBadgeColor(m.overall_score)}>
                       {Math.round(m.overall_score)}% match
                     </Badge>
+                    <Link
+                      href={`/agent?tab=url&url=${encodeURIComponent(m.apply_url)}`}
+                      className="inline-flex items-center gap-1 rounded-md border border-violet-500/40 bg-violet-500/10 px-2.5 py-1 text-xs text-violet-300 hover:bg-violet-500/20"
+                    >
+                      <Bot className="h-3.5 w-3.5" /> Auto-Apply
+                    </Link>
                     <a
                       href={m.apply_url}
                       target="_blank"
                       rel="noreferrer"
                       className="inline-flex items-center gap-1 rounded-md border border-slate-700 px-2.5 py-1 text-xs text-slate-200 hover:border-sky-500"
                     >
-                      Apply <ArrowUpRight className="h-3.5 w-3.5" />
+                      Open <ArrowUpRight className="h-3.5 w-3.5" />
                     </a>
                   </div>
                 </div>
