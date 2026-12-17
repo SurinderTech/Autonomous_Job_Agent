@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -280,15 +281,19 @@ function AgentStudioContent() {
   });
 
   const autoApplyMutation = useMutation({
-    mutationFn: (submit: boolean) =>
-      apiFetch<AutoApplyResult>("/agent/auto-apply", {
+    mutationFn: (submit: boolean) => {
+      const useTailored = attachmentMode === "tailored" && tailored;
+      return apiFetch<AutoApplyResult>("/agent/auto-apply", {
         method: "POST",
         body: JSON.stringify({
           url: inspected?.form_plan.url || jobUrl.trim(),
           custom_answers: fieldAnswers,
           submit,
+          custom_resume_b64: useTailored ? tailored.tailored_file_b64 : null,
+          custom_resume_filename: useTailored ? tailored.tailored_filename : null,
         }),
-      }),
+      });
+    },
     onSuccess: (res) => {
       setErrorMsg(null);
       setAutoApplyResult(res);
@@ -856,6 +861,16 @@ function AgentStudioContent() {
                       >
                         <div className="font-semibold">Status: {autoApplyResult.status}</div>
                         <div className="mt-1">{autoApplyResult.message}</div>
+                        {autoApplyResult.status === "cloud_browser_token_required" && (
+                          <div className="mt-2">
+                            <Link
+                              href="/settings"
+                              className="inline-flex items-center gap-1 rounded-md bg-amber-500/20 px-2.5 py-1 font-semibold text-amber-200 hover:bg-amber-500/30"
+                            >
+                              Open Settings &amp; Keys → Add Browserless Token
+                            </Link>
+                          </div>
+                        )}
                       </div>
                       <div className="space-y-1.5">
                         {autoApplyResult.steps.map((st, idx) => (

@@ -103,7 +103,7 @@ PROVIDER_CATALOG: list[dict[str, str]] = [
         "label": "Browserless / Playwright CDP",
         "category": "Auto-Apply Browser",
         "env_attr": "BROWSERLESS_API_KEY",
-        "docs_hint": "Cloud Chromium token (or PLAYWRIGHT_WS_ENDPOINT) for live auto-apply",
+        "docs_hint": "Paste Browserless v2 API token or full wss://... Playwright CDP WebSocket URL",
     },
 ]
 

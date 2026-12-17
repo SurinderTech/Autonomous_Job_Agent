@@ -309,6 +309,8 @@ class AutoApplyRequest(BaseModel):
     url: str = Field(min_length=5, max_length=1024)
     custom_answers: dict[str, str] = Field(default_factory=dict)
     submit: bool = False
+    custom_resume_b64: str | None = None
+    custom_resume_filename: str | None = Field(default=None, max_length=255)
 
 
 class IntegrationUpsertRequest(BaseModel):

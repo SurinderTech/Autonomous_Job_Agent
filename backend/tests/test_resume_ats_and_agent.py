@@ -290,3 +290,45 @@ async def test_linkedin_post_scrape_tailors_resume_and_attaches_docx(
     finally:
         get_settings.cache_clear()
 
+
+@pytest.mark.asyncio
+async def test_playwright_ws_resolution_and_vercel_guard(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+):
+    from app.engine.auto_apply import resolve_playwright_ws_endpoint
+
+    assert (
+        resolve_playwright_ws_endpoint("my_token_123")
+        == "wss://production-sfo.browserless.io?token=my_token_123"
+    )
+    assert (
+        resolve_playwright_ws_endpoint("wss://custom-browser.example.com?token=abc")
+        == "wss://custom-browser.example.com?token=abc"
+    )
+
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setenv("BROWSERLESS_API_KEY", "")
+    monkeypatch.setenv("PLAYWRIGHT_WS_ENDPOINT", "")
+    from app.core.config import get_settings
+
+    get_settings.cache_clear()
+    try:
+        reg = await client.post(
+            "/api/v1/auth/register",
+            json={"email": "pw-guard@example.com", "password": "StrongPassword123"},
+        )
+        headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+        with respx.mock(assert_all_called=False) as mock:
+            mock.get("https://boards.greenhouse.io/acme/jobs/1").respond(
+                200, text="<form><input name='email' type='email' /></form>"
+            )
+            res = await client.post(
+                "/api/v1/agent/auto-apply",
+                headers=headers,
+                json={"url": "https://boards.greenhouse.io/acme/jobs/1", "submit": False},
+            )
+            assert res.status_code == 200
+            assert res.json()["status"] == "cloud_browser_token_required"
+    finally:
+        get_settings.cache_clear()
+

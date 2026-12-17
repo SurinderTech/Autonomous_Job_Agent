@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
+from app.core.security import decrypt_secret
 from app.db.session import get_db
 from app.engine.ats_analyzer import analyze_resume_ats
 from app.engine.auto_apply import execute_playwright_auto_apply, inspect_application_form
@@ -24,6 +25,7 @@ from app.models.entities import (
     CandidateProfile,
     CandidateSkill,
     User,
+    UserIntegration,
 )
 from app.notifications.email import send_job_application_email
 from app.schemas.api import (
@@ -312,6 +314,20 @@ async def run_auto_apply(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     profile, skills = await _load_user_context(db, current_user)
+    user_browserless_secret = None
+    browser_row = await db.scalar(
+        select(UserIntegration).where(
+            UserIntegration.user_id == current_user.id,
+            UserIntegration.provider == "browserless",
+            UserIntegration.is_enabled.is_(True),
+        )
+    )
+    if browser_row is not None:
+        try:
+            user_browserless_secret = decrypt_secret(browser_row.encrypted_key)
+        except Exception:
+            user_browserless_secret = None
+
     try:
         result = await execute_playwright_auto_apply(
             payload.url,
@@ -320,6 +336,9 @@ async def run_auto_apply(
             skills,
             custom_answers=payload.custom_answers,
             submit=payload.submit,
+            user_browserless_secret=user_browserless_secret,
+            custom_resume_b64=payload.custom_resume_b64,
+            custom_resume_filename=payload.custom_resume_filename,
         )
     except UnsafeURLError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc

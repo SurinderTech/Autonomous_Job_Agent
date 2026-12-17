@@ -238,12 +238,44 @@ async def inspect_application_form(
     }
 
 
-def _resolve_playwright_ws_endpoint() -> str | None:
+def resolve_playwright_ws_endpoint(user_browserless_secret: str | None = None) -> str | None:
+    """Resolve Browserless v2 or custom Playwright CDP WebSocket endpoint."""
+    candidate = (user_browserless_secret or "").strip()
+    if candidate:
+        if candidate.startswith(("ws://", "wss://")):
+            return candidate
+        return f"wss://production-sfo.browserless.io?token={candidate}"
+
     settings = get_settings()
     if settings.PLAYWRIGHT_WS_ENDPOINT.strip():
         return settings.PLAYWRIGHT_WS_ENDPOINT.strip()
     if settings.BROWSERLESS_API_KEY.strip():
-        return f"wss://chrome.browserless.io?token={settings.BROWSERLESS_API_KEY.strip()}"
+        token_or_url = settings.BROWSERLESS_API_KEY.strip()
+        if token_or_url.startswith(("ws://", "wss://")):
+            return token_or_url
+        return f"wss://production-sfo.browserless.io?token={token_or_url}"
+    return None
+
+
+async def _find_field_locator(page: Any, field: dict[str, Any]) -> Any | None:
+    selector = str(field.get("selector") or "").strip()
+    label = str(field.get("label") or "").strip()
+    if selector:
+        loc = page.locator(selector).first
+        if await loc.count() > 0:
+            return loc
+    if field.get("type") == "file":
+        file_loc = page.locator('input[type="file"]').first
+        if await file_loc.count() > 0:
+            return file_loc
+    if label:
+        for getter in (page.get_by_label, page.get_by_placeholder):
+            try:
+                loc = getter(label, exact=False).first
+                if await loc.count() > 0:
+                    return loc
+            except Exception:
+                continue
     return None
 
 
@@ -255,16 +287,32 @@ async def execute_playwright_auto_apply(
     *,
     custom_answers: dict[str, str] | None = None,
     submit: bool = False,
+    user_browserless_secret: str | None = None,
+    custom_resume_b64: str | None = None,
+    custom_resume_filename: str | None = None,
 ) -> dict[str, Any]:
     """
-    Execute step-by-step form filling with Playwright (via remote CDP/Browserless or local Chromium).
-    Returns a transparent status ('filled_preview', 'submitted', or 'playwright_worker_required')
-    without ever fabricating form submission.
+    Execute step-by-step form filling with Playwright (via Browserless v2 / CDP or local Chromium).
+    Returns a transparent status ('filled_preview', 'submitted', 'cloud_browser_token_required',
+    or 'playwright_worker_required') without ever fabricating form submission.
     """
     plan = await inspect_application_form(
         url, user, profile, skills, custom_answers=custom_answers
     )
-    ws_endpoint = _resolve_playwright_ws_endpoint()
+    ws_endpoint = resolve_playwright_ws_endpoint(user_browserless_secret)
+
+    if os.getenv("VERCEL") and not ws_endpoint:
+        return {
+            **plan,
+            "status": "cloud_browser_token_required",
+            "executed": False,
+            "message": (
+                "Cloud Playwright needs a Browserless API token (or PLAYWRIGHT_WS_ENDPOINT) to run "
+                "real Chromium from Vercel. Add your free Browserless token under Settings & Keys -> "
+                "Browserless / Playwright CDP, then re-run."
+            ),
+            "screenshot_b64": None,
+        }
 
     try:
         from playwright.async_api import async_playwright  # type: ignore
@@ -274,9 +322,8 @@ async def execute_playwright_auto_apply(
             "status": "playwright_worker_required",
             "executed": False,
             "message": (
-                "Playwright browser binary is not installed in this serverless runtime. "
-                "Add BROWSERLESS_API_KEY / PLAYWRIGHT_WS_ENDPOINT or run the local Playwright worker "
-                "(`python -m app.workers.playwright_runner`) to execute the steps below in Chromium."
+                "Playwright is not installed in this runtime. Install `playwright` or configure "
+                "BROWSERLESS_API_KEY / PLAYWRIGHT_WS_ENDPOINT."
             ),
             "screenshot_b64": None,
         }
@@ -286,31 +333,42 @@ async def execute_playwright_auto_apply(
     temp_resume_path: str | None = None
 
     try:
-        if profile and profile.resume_file_b64:
-            suffix = Path(profile.resume_filename or "resume.pdf").suffix or ".pdf"
+        active_resume_b64 = custom_resume_b64 or (profile.resume_file_b64 if profile else None)
+        active_resume_name = (
+            custom_resume_filename
+            or (profile.resume_filename if profile else None)
+            or "resume.pdf"
+        )
+        if active_resume_b64:
+            suffix = Path(active_resume_name).suffix or ".pdf"
             with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-                tmp.write(base64.b64decode(profile.resume_file_b64))
+                tmp.write(base64.b64decode(active_resume_b64))
                 temp_resume_path = tmp.name
 
         async with async_playwright() as p:
             if ws_endpoint:
                 browser = await p.chromium.connect_over_cdp(ws_endpoint)
+                context = (
+                    browser.contexts[0]
+                    if browser.contexts
+                    else await browser.new_context(viewport={"width": 1280, "height": 900})
+                )
             else:
                 browser = await p.chromium.launch(headless=True)
-            context = await browser.new_context(viewport={"width": 1280, "height": 900})
+                context = await browser.new_context(viewport={"width": 1280, "height": 900})
             page = await context.new_page()
 
-            await page.goto(plan["url"], wait_until="domcontentloaded", timeout=30000)
+            await page.goto(plan["url"], wait_until="domcontentloaded", timeout=35000)
+            await page.wait_for_timeout(1200)
             executed_steps.append(
                 {"step": 1, "action": "navigate", "detail": plan["url"], "status": "done"}
             )
 
             for idx, field in enumerate(plan["fields"], start=2):
-                selector = field["selector"]
                 val = str(field.get("value") or "")
                 try:
-                    locator = page.locator(selector).first
-                    if await locator.count() == 0:
+                    locator = await _find_field_locator(page, field)
+                    if locator is None:
                         executed_steps.append(
                             {**field, "step": idx, "action": "fill_field", "status": "skipped_not_found"}
                         )
@@ -319,14 +377,27 @@ async def execute_playwright_auto_apply(
                         if temp_resume_path:
                             await locator.set_input_files(temp_resume_path)
                             executed_steps.append(
-                                {**field, "step": idx, "action": "upload_resume", "status": "done"}
+                                {
+                                    **field,
+                                    "step": idx,
+                                    "action": "upload_resume",
+                                    "value": active_resume_name,
+                                    "status": "done",
+                                }
                             )
                         else:
                             executed_steps.append(
                                 {**field, "step": idx, "action": "upload_resume", "status": "skipped_no_file"}
                             )
                     elif val:
-                        await locator.fill(val)
+                        tag_name = (await locator.evaluate("el => el.tagName.toLowerCase()")) or ""
+                        if tag_name == "select":
+                            try:
+                                await locator.select_option(label=val)
+                            except Exception:
+                                await locator.select_option(val)
+                        else:
+                            await locator.fill(val)
                         executed_steps.append(
                             {**field, "step": idx, "action": "fill_field", "status": "done"}
                         )
@@ -348,11 +419,11 @@ async def execute_playwright_auto_apply(
             final_status = "filled_preview"
             if submit:
                 submit_btn = page.locator(
-                    'button[type="submit"], input[type="submit"], button:has-text("Submit")'
+                    'button[type="submit"], input[type="submit"], button:has-text("Submit"), button:has-text("Apply")'
                 ).first
                 if await submit_btn.count() > 0:
                     await submit_btn.click()
-                    await page.wait_for_timeout(2000)
+                    await page.wait_for_timeout(2500)
                     final_status = "submitted"
                     executed_steps.append(
                         {
