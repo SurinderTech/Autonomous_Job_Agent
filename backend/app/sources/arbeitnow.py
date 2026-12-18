@@ -17,22 +17,21 @@ class ArbeitnowSource(JobSource):
     requires_api_key = False
     supports_company_boards = False
     docs_url = "https://www.arbeitnow.com/api/job-board-api"
-    rate_limit_note = "No API key required; public European & remote jobs API"
-    requires_api_key = False
-    supports_company_boards = False
-    docs_url = "https://www.arbeitnow.com/api/job-board-api"
-    rate_limit_note = "No API key required; public European & remote job feed"
+    rate_limit_note = "No API key required; public European & remote job feed (limit 50 per poll)"
 
     async def fetch_jobs(self, query: str = "", **kwargs: Any) -> list[NormalizedJob]:
         url = "https://www.arbeitnow.com/api/job-board-api"
         data = await self._request_json("GET", url)
         jobs = data.get("data", []) if isinstance(data, dict) else []
+        limit = int(kwargs.get("limit", 50))
         q_lower = query.strip().lower()
         normalized: list[NormalizedJob] = []
         for item in jobs:
             job = self.normalize(item)
             if not q_lower or q_lower in job.title.lower() or q_lower in job.description.lower():
                 normalized.append(job)
+                if len(normalized) >= limit:
+                    break
         return normalized
 
     def normalize(self, raw_job: dict[str, Any], **kwargs: Any) -> NormalizedJob:

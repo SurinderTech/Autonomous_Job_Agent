@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime, timezone
 import time
 
@@ -64,14 +65,51 @@ async def process_normalized_jobs_for_users(
             select(NotificationPreference).where(NotificationPreference.user_id == user.id)
         )
 
-        for job in created_jobs:
-            existing_match = await db.scalar(
-                select(JobMatch).where(JobMatch.user_id == user.id, JobMatch.job_id == job.id)
-            )
-            if existing_match is not None:
-                continue
+        created_ids = [j.id for j in created_jobs]
+        already_matched = set(
+            (
+                await db.scalars(
+                    select(JobMatch.job_id).where(
+                        JobMatch.user_id == user.id,
+                        JobMatch.job_id.in_(created_ids),
+                    )
+                )
+            ).all()
+        )
+        pending_jobs = [job for job in created_jobs if job.id not in already_matched]
+        if not pending_jobs:
+            continue
 
-            eval_res = await evaluate_job_match(job, profile, list(skills), prefs)
+        skills_list = list(skills)
+        # Fast deterministic pre-scoring across the whole batch, then concurrent LLM refinement for top candidates.
+        det_results = [
+            await evaluate_job_match(job, profile, skills_list, prefs, allow_llm=False)
+            for job in pending_jobs
+        ]
+        top_llm_indices = {
+            idx
+            for idx, _ in sorted(
+                (
+                    (idx, res.overall_score)
+                    for idx, res in enumerate(det_results)
+                    if res.passed_deterministic_filter and res.overall_score >= 45
+                ),
+                key=lambda pair: pair[1],
+                reverse=True,
+            )[:10]
+        }
+        if top_llm_indices:
+            sem = asyncio.Semaphore(5)
+
+            async def _refine(idx: int) -> None:
+                async with sem:
+                    det_results[idx] = await evaluate_job_match(
+                        pending_jobs[idx], profile, skills_list, prefs, allow_llm=True
+                    )
+
+            await asyncio.gather(*(_refine(idx) for idx in top_llm_indices))
+
+        for job, eval_res in zip(pending_jobs, det_results):
             match_row = JobMatch(
                 user_id=user.id,
                 job_id=job.id,
