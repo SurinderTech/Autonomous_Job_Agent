@@ -15,6 +15,16 @@ from app.sources.base import (
 class JoobleSource(JobSource):
     source_name = "jooble"
     allowed_domains = {"jooble.org"}
+    requires_api_key = True
+    optional_api_key = "JOOBLE_API_KEY"
+    supports_company_boards = False
+    docs_url = "https://jooble.org/api/about"
+    rate_limit_note = "Optional free API key (JOOBLE_API_KEY)"
+    requires_api_key = True
+    optional_api_key = "JOOBLE_API_KEY"
+    supports_company_boards = False
+    docs_url = "https://jooble.org/api/about"
+    rate_limit_note = "Optional free API key in .env; skipped when unconfigured"
 
     async def fetch_jobs(self, query: str, **kwargs: Any) -> list[NormalizedJob]:
         settings = get_settings()

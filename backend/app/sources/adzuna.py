@@ -15,6 +15,16 @@ from app.sources.base import (
 class AdzunaSource(JobSource):
     source_name = "adzuna"
     allowed_domains = {"api.adzuna.com"}
+    requires_api_key = True
+    optional_api_key = "ADZUNA_APP_ID, ADZUNA_APP_KEY"
+    supports_company_boards = False
+    docs_url = "https://developer.adzuna.com/"
+    rate_limit_note = "Optional free tier API keys (ADZUNA_APP_ID & ADZUNA_APP_KEY)"
+    requires_api_key = True
+    optional_api_key = "ADZUNA_APP_ID / ADZUNA_APP_KEY"
+    supports_company_boards = False
+    docs_url = "https://developer.adzuna.com/"
+    rate_limit_note = "Optional free-tier API credentials in .env; skipped when unconfigured"
 
     async def fetch_jobs(self, query: str, **kwargs: Any) -> list[NormalizedJob]:
         settings = get_settings()

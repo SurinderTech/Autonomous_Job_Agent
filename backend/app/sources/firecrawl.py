@@ -83,6 +83,11 @@ class FirecrawlSource(JobSource):
     """Job discovery adapter powered by Firecrawl (/v1/scrape and /v1/search)."""
 
     source_name = "firecrawl"
+    requires_api_key = True
+    optional_api_key = "FIRECRAWL_API_KEY"
+    supports_company_boards = True
+    docs_url = "https://docs.firecrawl.dev/"
+    rate_limit_note = "Optional API key in .env for JS/AI career-page extraction; skipped when unconfigured"
     allowed_domains = {"api.firecrawl.dev"}
 
     async def fetch_jobs(self, query: str, **kwargs: Any) -> list[NormalizedJob]:

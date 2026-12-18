@@ -137,8 +137,10 @@ class JobSummary(BaseModel):
     title: str
     company: str
     location: str | None = None
+    department: str | None = None
     employment_type: str | None = None
     workplace_type: str | None = None
+    experience_level: str | None = None
     required_skills: list[str] = Field(default_factory=list)
     salary_min: int | None = None
     salary_max: int | None = None
@@ -147,6 +149,7 @@ class JobSummary(BaseModel):
     apply_url: str
     published_at: datetime | None = None
     discovered_at: datetime
+    is_active: bool = True
     match_score: float | None = None
     recommendation: str | None = None
     explanation: list[str] = Field(default_factory=list)
@@ -199,14 +202,45 @@ class MatchResponse(BaseModel):
 class MonitorCreate(BaseModel):
     company_name: str = Field(min_length=1, max_length=255)
     identifier: str = Field(min_length=1, max_length=255)
+    careers_url: str | None = Field(default=None, max_length=512)
+    is_enabled: bool = True
+
+
+class MonitorUpdate(BaseModel):
+    company_name: str | None = Field(default=None, min_length=1, max_length=255)
+    identifier: str | None = Field(default=None, min_length=1, max_length=255)
+    careers_url: str | None = Field(default=None, max_length=512)
+    is_enabled: bool | None = None
+
+
+class MonitorValidateRequest(BaseModel):
+    adapter_type: str = Field(min_length=1, max_length=64)
+    identifier: str = Field(min_length=1, max_length=255)
+    company_name: str = ""
+    careers_url: str | None = Field(default=None, max_length=512)
+
+
+class MonitorValidateResponse(BaseModel):
+    valid: bool
+    adapter_type: str
+    identifier: str
+    jobs_found: int = 0
+    sample_titles: list[str] = Field(default_factory=list)
+    error: str | None = None
 
 
 class MonitorResponse(BaseModel):
     id: str
+    source_id: str
+    adapter_type: str
     company_name: str
     identifier: str
+    careers_url: str | None = None
     is_enabled: bool
     last_success_at: datetime | None = None
+    last_error: str | None = None
+    last_jobs_count: int = 0
+    total_jobs_collected: int = 0
 
 
 class SourceCreate(BaseModel):
@@ -230,7 +264,67 @@ class SourceResponse(BaseModel):
     health_status: str
     last_polled_at: datetime | None = None
     last_error: str | None = None
+    requires_api_key: bool = False
+    optional_api_key: str | None = None
+    supports_company_boards: bool = True
+    docs_url: str | None = None
+    rate_limit_note: str | None = None
+    total_jobs_collected: int = 0
     monitors: list[MonitorResponse] = Field(default_factory=list)
+
+
+class CrawlRunSummary(BaseModel):
+    id: str
+    source_id: str
+    source_name: str
+    adapter_type: str
+    monitor_id: str | None = None
+    status: str
+    jobs_fetched: int
+    jobs_created: int
+    jobs_deduplicated: int
+    jobs_expired: int
+    duration_ms: int | None = None
+    error_message: str | None = None
+    started_at: datetime
+    finished_at: datetime | None = None
+
+
+class FailedSyncLogItem(BaseModel):
+    id: str
+    level: str
+    component: str
+    message: str
+    context: dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime
+
+
+class PlatformJobCount(BaseModel):
+    adapter_type: str
+    name: str
+    category: str
+    health_status: str
+    is_enabled: bool
+    requires_api_key: bool = False
+    companies_tracked: int = 0
+    jobs_collected: int = 0
+    active_jobs: int = 0
+    last_polled_at: datetime | None = None
+
+
+class SourcesOverviewResponse(BaseModel):
+    connected_sources: int
+    enabled_sources: int
+    zero_key_sources: int
+    total_companies_tracked: int
+    active_companies_tracked: int
+    total_jobs_collected: int
+    active_jobs: int
+    expired_jobs: int
+    last_sync_at: datetime | None = None
+    jobs_by_platform: list[PlatformJobCount] = Field(default_factory=list)
+    recent_crawl_runs: list[CrawlRunSummary] = Field(default_factory=list)
+    failed_logs: list[FailedSyncLogItem] = Field(default_factory=list)
 
 
 # --- Notifications ---

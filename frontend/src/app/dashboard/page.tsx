@@ -13,20 +13,23 @@ import {
   YAxis,
 } from "recharts";
 import {
+  AlertTriangle,
   ArrowUpRight,
   Bell,
   Bot,
   Briefcase,
+  Building2,
   CheckCircle2,
   FileCheck2,
   Link2,
   Play,
   Radar,
+  RefreshCw,
   Send,
   Sparkles,
   Upload,
 } from "lucide-react";
-import { AgentStartResult, apiFetch, DashboardData } from "@/lib/api";
+import { AgentStartResult, apiFetch, DashboardData, SourcesOverview } from "@/lib/api";
 import { Badge, Button, Card, Input } from "@/components/ui";
 import { formatRelativeTime, scoreBadgeColor } from "@/lib/utils";
 
@@ -43,6 +46,21 @@ export default function OverviewPage() {
   const { data, isLoading, error } = useQuery({
     queryKey: ["dashboard"],
     queryFn: () => apiFetch<DashboardData>("/dashboard"),
+  });
+
+  const { data: sourcesOverview } = useQuery({
+    queryKey: ["sources-overview"],
+    queryFn: () => apiFetch<SourcesOverview>("/sources/overview"),
+  });
+
+  const syncAllSourcesMutation = useMutation({
+    mutationFn: () => apiFetch("/sources/sync-all", { method: "POST" }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["sources-overview"] });
+      qc.invalidateQueries({ queryKey: ["sources"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      qc.invalidateQueries({ queryKey: ["jobs"] });
+    },
   });
 
   const uploadResumeMutation = useMutation({
@@ -412,6 +430,80 @@ export default function OverviewPage() {
           )}
         </Card>
       </div>
+
+      {/* Job Sources & Collection Telemetry */}
+      {sourcesOverview && (
+        <Card className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
+                <Building2 className="h-4 w-4 text-sky-400" />
+                Job Sources &amp; Collection Health
+              </h2>
+              <p className="text-xs text-slate-400">
+                {sourcesOverview.enabled_sources} enabled sources ({sourcesOverview.zero_key_sources} zero-key free) ·{" "}
+                {sourcesOverview.total_companies_tracked} companies tracked · Last sync:{" "}
+                {sourcesOverview.last_sync_at
+                  ? formatRelativeTime(sourcesOverview.last_sync_at)
+                  : "Never"}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {sourcesOverview.failed_logs.length > 0 && (
+                <Badge className="border-rose-500/30 bg-rose-500/10 text-rose-300">
+                  <AlertTriangle className="mr-1 h-3 w-3" />
+                  {sourcesOverview.failed_logs.length} sync error(s)
+                </Badge>
+              )}
+              <Button
+                variant="secondary"
+                onClick={() => syncAllSourcesMutation.mutate()}
+                disabled={syncAllSourcesMutation.isPending}
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${syncAllSourcesMutation.isPending ? "animate-spin" : ""}`}
+                />
+                Sync Sources
+              </Button>
+              <Link
+                href="/sources"
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-medium text-sky-300 hover:border-sky-500"
+              >
+                Manage Registry <ArrowUpRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+          </div>
+
+          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+            {sourcesOverview.jobs_by_platform
+              .filter((p) => p.companies_tracked > 0 || p.jobs_collected > 0 || !p.requires_api_key)
+              .slice(0, 8)
+              .map((plat) => (
+                <div
+                  key={plat.adapter_type}
+                  className="rounded-lg border border-slate-800 bg-[#0b0f17] p-3 text-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-white">{plat.name}</span>
+                    <Badge
+                      className={
+                        plat.health_status === "healthy"
+                          ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                          : "border-rose-500/30 bg-rose-500/10 text-rose-300"
+                      }
+                    >
+                      {plat.health_status}
+                    </Badge>
+                  </div>
+                  <div className="mt-1.5 flex items-center justify-between text-slate-400">
+                    <span>{plat.companies_tracked} co. · {plat.active_jobs} active</span>
+                    <span className="font-semibold text-sky-300">{plat.jobs_collected} jobs</span>
+                  </div>
+                </div>
+              ))}
+          </div>
+        </Card>
+      )}
     </div>
   );
 }

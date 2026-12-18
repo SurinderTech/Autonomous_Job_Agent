@@ -4,5 +4,12 @@
     "app/main.py": {
       "maxDuration": 300
     }
+  },
+  "schedules": {
+    "autonomous-job-sync": {
+      "schedule": "0 * * * *",
+      "path": "/api/v1/sources/scheduled-sync",
+      "requestMethod": "POST"
+    }
   }
 }

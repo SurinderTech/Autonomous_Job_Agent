@@ -1,7 +1,10 @@
 from abc import ABC, abstractmethod
+import asyncio
 from datetime import datetime, timezone
 import re
+import time
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 from loguru import logger
@@ -71,8 +74,10 @@ class NormalizedJob(BaseModel):
     title: str
     company: str
     location: str | None = None
+    department: str | None = None
     employment_type: str | None = None
     workplace_type: str | None = None
+    experience_level: str | None = None
     description: str = ""
     required_skills: list[str] = Field(default_factory=list)
     salary_min: int | None = None
@@ -151,14 +156,59 @@ def infer_workplace_type(location: str | None, description: str = "") -> str | N
     return None
 
 
+def infer_experience_level(title: str, description: str = "") -> str | None:
+    t = (title or "").lower()
+    combined = f"{t} {(description or '')[:1200].lower()}"
+    if any(k in t for k in ("intern", "internship", "trainee", "apprentice")):
+        return "internship"
+    if any(k in t for k in ("principal", "staff", "distinguished", "vp ", "director", "head of")):
+        return "lead"
+    if any(k in t for k in ("senior", "sr.", "sr ", "iii")):
+        return "senior"
+    if any(k in t for k in ("junior", "jr.", "jr ", "fresher", "entry", "graduate", "new grad")):
+        return "entry-level"
+    if any(k in combined for k in ("0-1 year", "0–1 year", "0-2 year", "fresher", "entry level")):
+        return "entry-level"
+    if any(k in combined for k in ("5+ years", "6+ years", "7+ years", "8+ years")):
+        return "senior"
+    if any(k in combined for k in ("2+ years", "3+ years", "2-4 years", "3-5 years")):
+        return "mid-level"
+    return None
+
+
+_DOMAIN_RATE_LOCKS: dict[str, asyncio.Lock] = {}
+_DOMAIN_LAST_CALL: dict[str, float] = {}
+
+
 class JobSource(ABC):
     """Abstract base class for all Autonomous_Job_Agent source adapters."""
 
     source_name: str = "base"
     allowed_domains: set[str] | None = None
+    requires_api_key: bool = False
+    optional_api_key: str | None = None
+    supports_company_boards: bool = True
+    rate_limit_note: str = "Public endpoint · rate-limited & retried with backoff"
+    docs_url: str = ""
 
     def __init__(self, client: httpx.AsyncClient | None = None) -> None:
         self._external_client = client
+
+    async def _enforce_rate_limit(self, url: str) -> None:
+        if self._external_client is not None:
+            return
+        min_interval = max(0.0, float(get_settings().CRAWLER_MIN_INTERVAL_SECONDS))
+        if min_interval <= 0:
+            return
+        host = (urlparse(url).hostname or self.source_name).lower()
+        lock = _DOMAIN_RATE_LOCKS.setdefault(host, asyncio.Lock())
+        async with lock:
+            now = time.monotonic()
+            last = _DOMAIN_LAST_CALL.get(host, 0.0)
+            wait_for = min_interval - (now - last)
+            if wait_for > 0:
+                await asyncio.sleep(wait_for)
+            _DOMAIN_LAST_CALL[host] = time.monotonic()
 
     async def _request_json(
         self,
@@ -170,6 +220,7 @@ class JobSource(ABC):
         headers: dict[str, str] | None = None,
     ) -> Any:
         validate_external_url(url, allowed_domains=self.allowed_domains)
+        await self._enforce_rate_limit(url)
         settings = get_settings()
         merged_headers = {"User-Agent": settings.CRAWLER_USER_AGENT}
         if headers:
@@ -214,6 +265,7 @@ class JobSource(ABC):
         headers: dict[str, str] | None = None,
     ) -> str:
         validate_external_url(url, allowed_domains=self.allowed_domains)
+        await self._enforce_rate_limit(url)
         settings = get_settings()
         merged_headers = {"User-Agent": settings.CRAWLER_USER_AGENT}
         if headers:

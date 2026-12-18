@@ -2,7 +2,6 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.router import api_router
@@ -11,41 +10,7 @@ from app.core.logging import configure_logging
 from app.db.base import Base
 from app.db.session import AsyncSessionLocal, engine
 import app.models  # noqa: F401
-from app.models.entities import JobSource
-
-DEFAULT_SOURCES = [
-    ("Greenhouse ATS", "greenhouse", "ats", 180),
-    ("Lever ATS", "lever", "ats", 180),
-    ("Ashby ATS", "ashby", "ats", 180),
-    ("SmartRecruiters ATS", "smartrecruiters", "ats", 300),
-    ("Workable ATS", "workable", "ats", 300),
-    ("Adzuna Search", "adzuna", "aggregator", 900),
-    ("Jooble Search", "jooble", "aggregator", 900),
-    ("Arbeitnow Feed", "arbeitnow", "aggregator", 600),
-    ("RSS Job Feeds", "rss", "rss", 600),
-    ("Firecrawl Career Scraper", "firecrawl", "search", 900),
-]
-
-
-async def seed_default_sources(db: AsyncSession) -> None:
-    existing_adapters = set((await db.scalars(select(JobSource.adapter_type))).all())
-    added = False
-    for name, adapter_type, category, interval in DEFAULT_SOURCES:
-        if adapter_type in existing_adapters:
-            continue
-        db.add(
-            JobSource(
-                name=name,
-                adapter_type=adapter_type,
-                category=category,
-                poll_interval_seconds=interval,
-                is_enabled=True,
-                health_status="healthy",
-            )
-        )
-        added = True
-    if added:
-        await db.commit()
+from app.sources.seed import DEFAULT_SOURCES, seed_default_sources
 
 
 @asynccontextmanager

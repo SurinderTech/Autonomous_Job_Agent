@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 import asyncio
+from datetime import datetime, timezone
 
 from loguru import logger
 from sqlalchemy import select
@@ -43,6 +44,15 @@ async def _poll_category_async(category: str) -> dict[str, int]:
             )
         ).all()
         for source in sources:
+            if source.last_polled_at is not None:
+                polled_at = (
+                    source.last_polled_at
+                    if source.last_polled_at.tzinfo is not None
+                    else source.last_polled_at.replace(tzinfo=timezone.utc)
+                )
+                elapsed = (datetime.now(timezone.utc) - polled_at).total_seconds()
+                if elapsed < max(0, source.poll_interval_seconds - 15):
+                    continue
             try:
                 run = await run_source_crawl(db, source)
                 crawled += 1
@@ -63,13 +73,19 @@ async def _poll_category_async(category: str) -> dict[str, int]:
     return {"crawled": crawled, "failed": failed}
 
 
-async def _crawl_single_source_async(source_id: str) -> dict[str, str | int]:
+async def _crawl_single_source_async(
+    source_id: str, monitor_id: str | None = None
+) -> dict[str, str | int]:
     async with _task_db_session() as db:
         source = await db.get(JobSource, source_id)
         if source is None:
             return {"status": "not_found"}
-        run = await run_source_crawl(db, source)
-        return {"status": run.status, "jobs_created": run.jobs_created}
+        run = await run_source_crawl(db, source, monitor_id=monitor_id)
+        return {
+            "status": run.status,
+            "jobs_created": run.jobs_created,
+            "jobs_expired": run.jobs_expired,
+        }
 
 
 @celery_app.task(
@@ -99,14 +115,20 @@ def poll_sources_by_category(self, category: str) -> dict[str, int]:
     bind=True,
     max_retries=3,
 )
-def crawl_source_task(self, source_id: str) -> dict[str, str | int]:
+def crawl_source_task(
+    self, source_id: str, monitor_id: str | None = None
+) -> dict[str, str | int]:
     try:
-        return asyncio.run(_crawl_single_source_async(source_id))
+        return asyncio.run(_crawl_single_source_async(source_id, monitor_id=monitor_id))
     except Exception as exc:
         if self.request.retries >= self.max_retries:
             celery_app.send_task(
                 "app.workers.tasks.handle_dead_letter",
-                args=["crawl_source_task", str(exc), {"source_id": source_id}],
+                args=[
+                    "crawl_source_task",
+                    str(exc),
+                    {"source_id": source_id, "monitor_id": monitor_id},
+                ],
                 queue="dlq",
             )
             raise

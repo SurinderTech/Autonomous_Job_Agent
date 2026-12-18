@@ -1,0 +1,459 @@
+from httpx import AsyncClient, Response
+import pytest
+import respx
+
+from app.sources.ashby import AshbySource
+from app.sources.greenhouse import GreenhouseSource
+from app.sources.lever import LeverSource
+from app.sources.personio import PersonioSource
+from app.sources.recruitee import RecruiteeSource
+from app.sources.remoteok import RemoteOKSource
+from app.sources.remotive import RemotiveSource
+from app.sources.smartrecruiters import SmartRecruitersSource
+from app.sources.workable import WorkableSource
+
+
+@pytest.mark.asyncio
+async def test_primary_and_free_ats_adapters_normalize_rich_fields():
+    with respx.mock(assert_all_called=True) as mock:
+        mock.get("https://boards-api.greenhouse.io/v1/boards/stripe/jobs").mock(
+            return_value=Response(
+                200,
+                json={
+                    "jobs": [
+                        {
+                            "id": 1001,
+                            "title": "Senior Backend Engineer, Python",
+                            "company_name": "Stripe",
+                            "location": {"name": "Remote - US"},
+                            "departments": [{"name": "Payments Infrastructure"}],
+                            "content": "<p>Build distributed systems with Python, FastAPI and PostgreSQL.</p>",
+                            "absolute_url": "https://boards.greenhouse.io/stripe/jobs/1001",
+                            "updated_at": "2026-12-01T10:00:00Z",
+                        }
+                    ]
+                },
+            )
+        )
+        gh = GreenhouseSource()
+        gh_jobs = await gh.fetch_jobs("stripe", company_name="Stripe")
+        assert gh.requires_api_key is False
+        assert len(gh_jobs) == 1
+        assert gh_jobs[0].department == "Payments Infrastructure"
+        assert gh_jobs[0].experience_level == "senior"
+        assert gh_jobs[0].workplace_type == "remote"
+
+        mock.get("https://api.lever.co/v0/postings/palantir?mode=json").mock(
+            return_value=Response(
+                200,
+                json=[
+                    {
+                        "id": "lev-99",
+                        "text": "Staff Machine Learning Engineer",
+                        "categories": {
+                            "location": "New York, NY",
+                            "department": "AI Platform",
+                            "commitment": "Full-time",
+                        },
+                        "workplaceType": "hybrid",
+                        "description": "<p>PyTorch and distributed training pipelines.</p>",
+                        "hostedUrl": "https://jobs.lever.co/palantir/lev-99",
+                        "applyUrl": "https://jobs.lever.co/palantir/lev-99/apply",
+                        "createdAt": 1700000000000,
+                    }
+                ],
+            )
+        )
+        lever = LeverSource()
+        lever_jobs = await lever.fetch_jobs("palantir", company_name="Palantir")
+        assert lever.requires_api_key is False
+        assert lever_jobs[0].department == "AI Platform"
+        assert lever_jobs[0].workplace_type == "hybrid"
+        assert lever_jobs[0].experience_level == "lead"
+
+        mock.get("https://api.ashbyhq.com/posting-api/job-board/linear?includeCompensation=true").mock(
+            return_value=Response(
+                200,
+                json={
+                    "jobs": [
+                        {
+                            "id": "ash-1",
+                            "title": "Product Engineer",
+                            "department": "Engineering",
+                            "location": "Remote",
+                            "isRemote": True,
+                            "employmentType": "FullTime",
+                            "descriptionHtml": "<p>React, TypeScript, GraphQL</p>",
+                            "applyUrl": "https://jobs.ashbyhq.com/linear/ash-1/application",
+                            "publishedAt": "2026-12-01T00:00:00Z",
+                            "compensation": {
+                                "summaryComponents": [
+                                    {
+                                        "compensationType": "Salary",
+                                        "currencyCode": "USD",
+                                        "minValue": 180000,
+                                        "maxValue": 230000,
+                                    }
+                                ]
+                            },
+                        }
+                    ]
+                },
+            )
+        )
+        ashby = AshbySource()
+        ashby_jobs = await ashby.fetch_jobs("linear", company_name="Linear")
+        assert ashby.requires_api_key is False
+        assert ashby_jobs[0].department == "Engineering"
+        assert ashby_jobs[0].salary_min == 180000
+        assert ashby_jobs[0].salary_max == 230000
+        assert ashby_jobs[0].currency == "USD"
+
+        mock.get("https://api.smartrecruiters.com/v1/companies/BoschGroup/postings").mock(
+            return_value=Response(
+                200,
+                json={
+                    "content": [
+                        {
+                            "id": "74400001",
+                            "name": "Junior Cloud Engineer",
+                            "company": {"name": "Bosch"},
+                            "location": {"city": "Bengaluru", "country": "India", "remote": False},
+                            "department": {"label": "Cloud Engineering"},
+                            "typeOfEmployment": {"label": "Full-time"},
+                            "experienceLevel": {"label": "Entry level"},
+                            "releasedDate": "2026-12-02T09:00:00Z",
+                            "ref": "https://api.smartrecruiters.com/v1/companies/BoschGroup/postings/74400001",
+                        }
+                    ]
+                },
+            )
+        )
+        sr = SmartRecruitersSource()
+        sr_jobs = await sr.fetch_jobs("BoschGroup", company_name="Bosch")
+        assert sr_jobs[0].apply_url == "https://jobs.smartrecruiters.com/BoschGroup/74400001"
+        assert sr_jobs[0].department == "Cloud Engineering"
+        assert sr_jobs[0].experience_level in ("entry level", "entry", "junior")
+
+        mock.post("https://apply.workable.com/api/v3/accounts/acme/jobs").mock(
+            return_value=Response(
+                200,
+                json={
+                    "results": [
+                        {
+                            "shortcode": "WK123",
+                            "title": "DevOps Engineer",
+                            "department": "Platform",
+                            "remote": True,
+                            "type": "full",
+                            "location": {"city": "London", "country": "UK"},
+                            "url": "https://apply.workable.com/acme/j/WK123/",
+                            "published_at": "2026-12-01T12:00:00Z",
+                        }
+                    ]
+                },
+            )
+        )
+        wk = WorkableSource()
+        wk_jobs = await wk.fetch_jobs("acme", company_name="Acme")
+        assert wk_jobs[0].department == "Platform"
+        assert wk_jobs[0].workplace_type == "remote"
+
+
+@pytest.mark.asyncio
+async def test_new_free_adapters_recruitee_personio_remotive_remoteok():
+    with respx.mock(assert_all_called=True) as mock:
+        mock.get("https://acme.recruitee.com/api/offers/").mock(
+            return_value=Response(
+                200,
+                json={
+                    "offers": [
+                        {
+                            "id": 445,
+                            "slug": "fastapi-backend",
+                            "title": "FastAPI Backend Engineer",
+                            "company_name": "Acme EU",
+                            "department": "Core API",
+                            "city": "Amsterdam",
+                            "country": "Netherlands",
+                            "remote": True,
+                            "min_salary": 75000,
+                            "max_salary": 95000,
+                            "currency": "EUR",
+                            "description": "<p>Python FastAPI Docker Redis</p>",
+                            "careers_apply_url": "https://acme.recruitee.com/o/fastapi-backend/c/new",
+                            "published_at": "2026-12-03T10:00:00Z",
+                        }
+                    ]
+                },
+            )
+        )
+        rec = RecruiteeSource()
+        rec_jobs = await rec.fetch_jobs("acme")
+        assert rec.requires_api_key is False
+        assert rec_jobs[0].company == "Acme EU"
+        assert rec_jobs[0].salary_min == 75000
+        assert "python" in [s.lower() for s in rec_jobs[0].required_skills]
+
+        xml_payload = """<?xml version="1.0" encoding="UTF-8"?>
+        <workzag-jobs>
+          <position>
+            <id>9001</id>
+            <subcompany>Personio SE</subcompany>
+            <office>Munich</office>
+            <department>Engineering</department>
+            <name>Senior Data Engineer</name>
+            <employmentType>permanent</employmentType>
+            <seniority>senior</seniority>
+            <schedule>full-time</schedule>
+            <createdAt>2026-12-01T08:00:00+00:00</createdAt>
+            <applyUrl>https://personio.jobs.personio.de/job/9001</applyUrl>
+            <jobDescriptions>
+              <jobDescription>
+                <name>About the role</name>
+                <value>&lt;p&gt;Build SQL and Python data pipelines on AWS.&lt;/p&gt;</value>
+              </jobDescription>
+            </jobDescriptions>
+          </position>
+        </workzag-jobs>"""
+        mock.get("https://personio.jobs.personio.de/xml").mock(
+            return_value=Response(200, text=xml_payload)
+        )
+        per = PersonioSource()
+        per_jobs = await per.fetch_jobs("personio")
+        assert per.requires_api_key is False
+        assert len(per_jobs) == 1
+        assert per_jobs[0].experience_level == "senior"
+        assert per_jobs[0].department == "Engineering"
+        assert "aws" in [s.lower() for s in per_jobs[0].required_skills]
+
+        mock.get("https://remotive.com/api/remote-jobs", params={"limit": "50"}).mock(
+            return_value=Response(
+                200,
+                json={
+                    "jobs": [
+                        {
+                            "id": 777,
+                            "url": "https://remotive.com/remote-jobs/software-dev/backend-777",
+                            "title": "Remote Backend Developer",
+                            "company_name": "RemoteCo",
+                            "category": "Software Development",
+                            "tags": ["python", "fastapi"],
+                            "job_type": "full_time",
+                            "publication_date": "2026-12-04T11:00:00",
+                            "candidate_required_location": "Worldwide",
+                            "description": "<p>PostgreSQL and Redis experience.</p>",
+                        }
+                    ]
+                },
+            )
+        )
+        remotive = RemotiveSource()
+        rem_jobs = await remotive.fetch_jobs("")
+        assert rem_jobs[0].workplace_type == "remote"
+        assert rem_jobs[0].department == "Software Development"
+        assert "fastapi" in [s.lower() for s in rem_jobs[0].required_skills]
+
+        mock.get("https://remoteok.com/api").mock(
+            return_value=Response(
+                200,
+                json=[
+                    {"legal": "RemoteOK API legal header"},
+                    {
+                        "id": "888",
+                        "position": "Staff Platform Engineer",
+                        "company": "CloudScale",
+                        "location": "Anywhere",
+                        "tags": ["kubernetes", "terraform"],
+                        "salary_min": 190000,
+                        "salary_max": 240000,
+                        "description": "<p>Go and Kubernetes platform work.</p>",
+                        "apply_url": "https://remoteok.com/remote-jobs/888",
+                        "date": "2026-12-05T09:00:00+00:00",
+                    },
+                ],
+            )
+        )
+        rok = RemoteOKSource()
+        rok_jobs = await rok.fetch_jobs("")
+        assert len(rok_jobs) == 1
+        assert rok_jobs[0].external_id == "888"
+        assert rok_jobs[0].salary_min == 190000
+        assert rok_jobs[0].experience_level == "lead"
+
+
+@pytest.mark.asyncio
+async def test_company_registry_crud_incremental_sync_and_expiry_e2e(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+):
+    from app.core.config import get_settings
+
+    monkeypatch.setattr("app.engine.matcher._has_configured_llm_key", lambda: False)
+    get_settings.cache_clear()
+
+    reg = await client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "registry_tester@autonomous-job-agent.ai",
+            "password": "StrongPassword123",
+            "full_name": "Registry Tester",
+        },
+    )
+    assert reg.status_code == 201
+    headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+
+    # Ensure Greenhouse source exists
+    src_create = await client.post(
+        "/api/v1/sources",
+        headers=headers,
+        json={
+            "name": "Greenhouse ATS",
+            "adapter_type": "greenhouse",
+            "category": "ats",
+            "poll_interval_seconds": 180,
+        },
+    )
+    assert src_create.status_code in (201, 409)
+    sources_list = (await client.get("/api/v1/sources", headers=headers)).json()
+    gh_source = next(s for s in sources_list if s["adapter_type"] == "greenhouse")
+    assert gh_source["requires_api_key"] is False
+    assert gh_source["supports_company_boards"] is True
+
+    board_jobs_phase1 = {
+        "jobs": [
+            {
+                "id": 101,
+                "title": "Backend Engineer",
+                "company_name": "DemoCo",
+                "location": {"name": "Remote"},
+                "departments": [{"name": "Engineering"}],
+                "content": "<p>Python FastAPI SQL</p>",
+                "absolute_url": "https://boards.greenhouse.io/democo/jobs/101",
+            },
+            {
+                "id": 102,
+                "title": "Data Engineer",
+                "company_name": "DemoCo",
+                "location": {"name": "London"},
+                "departments": [{"name": "Data"}],
+                "content": "<p>PostgreSQL and Python</p>",
+                "absolute_url": "https://boards.greenhouse.io/democo/jobs/102",
+            },
+        ]
+    }
+    board_jobs_phase2 = {"jobs": [board_jobs_phase1["jobs"][0]]}  # Job 102 removed!
+
+    with respx.mock(assert_all_called=False) as mock:
+        route = mock.get("https://boards-api.greenhouse.io/v1/boards/democo/jobs").mock(
+            return_value=Response(200, json=board_jobs_phase1)
+        )
+
+        # 1. Live validation
+        val_res = await client.post(
+            "/api/v1/sources/monitors/validate",
+            headers=headers,
+            json={
+                "adapter_type": "greenhouse",
+                "identifier": "democo",
+                "company_name": "DemoCo",
+                "careers_url": "https://democo.example/careers",
+            },
+        )
+        assert val_res.status_code == 200
+        assert val_res.json()["valid"] is True
+        assert val_res.json()["jobs_found"] == 2
+
+        # 2. Add company monitor
+        mon_res = await client.post(
+            f"/api/v1/sources/{gh_source['id']}/monitors",
+            headers=headers,
+            json={
+                "company_name": "DemoCo",
+                "identifier": "democo",
+                "careers_url": "https://democo.example/careers",
+            },
+        )
+        assert mon_res.status_code == 201
+        monitor_id = mon_res.json()["id"]
+        assert mon_res.json()["careers_url"] == "https://democo.example/careers"
+
+        # 3. Initial sync collects 2 jobs
+        sync1 = await client.post(
+            f"/api/v1/sources/monitors/{monitor_id}/sync", headers=headers
+        )
+        assert sync1.status_code == 200
+        assert sync1.json()["jobs_fetched"] == 2
+        assert sync1.json()["jobs_created"] == 2
+        assert sync1.json()["jobs_expired"] == 0
+
+        # 4. Incremental re-sync where job 102 disappeared -> 1 deduplicated, 1 expired!
+        route.mock(return_value=Response(200, json=board_jobs_phase2))
+        sync2 = await client.post(
+            f"/api/v1/sources/monitors/{monitor_id}/sync", headers=headers
+        )
+        assert sync2.status_code == 200
+        assert sync2.json()["jobs_fetched"] == 1
+        assert sync2.json()["jobs_created"] == 0
+        assert sync2.json()["jobs_deduplicated"] == 1
+        assert sync2.json()["jobs_expired"] == 1
+
+        # 5. Overview reflects active vs expired jobs and platform counts
+        overview = await client.get("/api/v1/sources/overview", headers=headers)
+        assert overview.status_code == 200
+        ov = overview.json()
+        assert ov["total_companies_tracked"] >= 1
+        assert ov["active_jobs"] == 1
+        assert ov["expired_jobs"] == 1
+
+        # 6. Edit monitor (update name & pause)
+        patch_res = await client.patch(
+            f"/api/v1/sources/monitors/{monitor_id}",
+            headers=headers,
+            json={"company_name": "DemoCo Inc", "is_enabled": False},
+        )
+        assert patch_res.status_code == 200
+        assert patch_res.json()["company_name"] == "DemoCo Inc"
+        assert patch_res.json()["is_enabled"] is False
+
+        # 7. Delete monitor cleanly
+        del_res = await client.delete(
+            f"/api/v1/sources/monitors/{monitor_id}", headers=headers
+        )
+        assert del_res.status_code == 200
+        assert del_res.json()["deleted"] is True
+
+
+@pytest.mark.asyncio
+async def test_scheduled_sync_auth_and_execution(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+):
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("CRON_SECRET", "")
+    get_settings.cache_clear()
+    unconfigured = await client.post("/api/v1/sources/scheduled-sync")
+    assert unconfigured.status_code == 503
+
+    monkeypatch.setenv("CRON_SECRET", "super-secret-cron-token-123456")
+    get_settings.cache_clear()
+
+    bad = await client.post(
+        "/api/v1/sources/scheduled-sync",
+        headers={"Authorization": "Bearer wrong-token"},
+    )
+    assert bad.status_code == 401
+
+    with respx.mock(assert_all_called=False) as mock:
+        mock.get("https://remotive.com/api/remote-jobs", params={"limit": "50"}).mock(
+            return_value=Response(200, json={"jobs": []})
+        )
+        mock.get("https://remoteok.com/api").mock(return_value=Response(200, json=[]))
+        mock.get("https://www.arbeitnow.com/api/job-board-api").mock(
+            return_value=Response(200, json={"data": []})
+        )
+        ok = await client.post(
+            "/api/v1/sources/scheduled-sync",
+            headers={"Authorization": "Bearer super-secret-cron-token-123456"},
+        )
+        assert ok.status_code == 200
+        assert ok.json()["sources_synced"] == 3

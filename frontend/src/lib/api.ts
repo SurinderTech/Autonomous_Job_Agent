@@ -65,8 +65,10 @@ export interface JobSummary {
   title: string;
   company: string;
   location: string | null;
+  department?: string | null;
   employment_type: string | null;
   workplace_type: string | null;
+  experience_level?: string | null;
   required_skills: string[];
   salary_min: number | null;
   salary_max: number | null;
@@ -75,6 +77,7 @@ export interface JobSummary {
   apply_url: string;
   published_at: string | null;
   discovered_at: string;
+  is_active?: boolean;
   match_score: number | null;
   recommendation: string | null;
   explanation: string[];
@@ -94,10 +97,16 @@ export interface JobDetail extends JobSummary {
 
 export interface SourceMonitor {
   id: string;
+  source_id: string;
+  adapter_type: string;
   company_name: string;
   identifier: string;
+  careers_url: string | null;
   is_enabled: boolean;
   last_success_at: string | null;
+  last_error: string | null;
+  last_jobs_count: number;
+  total_jobs_collected: number;
 }
 
 export interface JobSourceItem {
@@ -110,7 +119,76 @@ export interface JobSourceItem {
   health_status: string;
   last_polled_at: string | null;
   last_error: string | null;
+  requires_api_key: boolean;
+  optional_api_key: string | null;
+  supports_company_boards: boolean;
+  docs_url: string | null;
+  rate_limit_note: string | null;
+  total_jobs_collected: number;
   monitors: SourceMonitor[];
+}
+
+export interface MonitorValidateResponse {
+  valid: boolean;
+  adapter_type: string;
+  identifier: string;
+  jobs_found: number;
+  sample_titles: string[];
+  error: string | null;
+}
+
+export interface PlatformJobCount {
+  adapter_type: string;
+  name: string;
+  category: string;
+  health_status: string;
+  is_enabled: boolean;
+  requires_api_key: boolean;
+  companies_tracked: number;
+  jobs_collected: number;
+  active_jobs: number;
+  last_polled_at: string | null;
+}
+
+export interface CrawlRunSummary {
+  id: string;
+  source_id: string;
+  source_name: string;
+  adapter_type: string;
+  monitor_id: string | null;
+  status: string;
+  jobs_fetched: number;
+  jobs_created: number;
+  jobs_deduplicated: number;
+  jobs_expired: number;
+  duration_ms: number | null;
+  error_message: string | null;
+  started_at: string;
+  finished_at: string | null;
+}
+
+export interface FailedSyncLogItem {
+  id: string;
+  level: string;
+  component: string;
+  message: string;
+  context: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface SourcesOverview {
+  connected_sources: number;
+  enabled_sources: number;
+  zero_key_sources: number;
+  total_companies_tracked: number;
+  active_companies_tracked: number;
+  total_jobs_collected: number;
+  active_jobs: number;
+  expired_jobs: number;
+  last_sync_at: string | null;
+  jobs_by_platform: PlatformJobCount[];
+  recent_crawl_runs: CrawlRunSummary[];
+  failed_logs: FailedSyncLogItem[];
 }
 
 export interface DashboardData {

@@ -133,8 +133,10 @@ class Settings(BaseSettings):
     WHATSAPP_TEMPLATE_NAME: str = "job_alert_v1"
 
     # Crawler safety & limits
+    CRON_SECRET: str = ""
     CRAWLER_USER_AGENT: str = "Autonomous_Job_Agent/1.0"
     CRAWLER_TIMEOUT_SECONDS: float = 15.0
+    CRAWLER_MIN_INTERVAL_SECONDS: float = 0.25
     MAX_CRAWL_RESPONSE_BYTES: int = 5 * 1024 * 1024
 
 

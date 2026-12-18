@@ -41,10 +41,37 @@ def is_fuzzy_duplicate(candidate: NormalizedJob, existing: Job) -> bool:
     return True
 
 
+def _enrich_canonical_job(existing_job: Job, normalized: NormalizedJob) -> None:
+    """Re-activate and fill missing standardized attributes on an existing canonical job."""
+    existing_job.is_active = True
+    if not existing_job.department and normalized.department:
+        existing_job.department = normalized.department
+    if not existing_job.experience_level and normalized.experience_level:
+        existing_job.experience_level = normalized.experience_level
+    if not existing_job.employment_type and normalized.employment_type:
+        existing_job.employment_type = normalized.employment_type
+    if not existing_job.workplace_type and normalized.workplace_type:
+        existing_job.workplace_type = normalized.workplace_type
+    if not existing_job.location and normalized.location:
+        existing_job.location = normalized.location
+    if not existing_job.description and normalized.description:
+        existing_job.description = normalized.description
+    if normalized.salary_min and not existing_job.salary_min:
+        existing_job.salary_min = normalized.salary_min
+        existing_job.salary_max = normalized.salary_max
+        existing_job.currency = normalized.currency
+    if normalized.required_skills:
+        merged_skills = list(
+            dict.fromkeys((existing_job.required_skills or []) + normalized.required_skills)
+        )
+        existing_job.required_skills = merged_skills
+
+
 async def upsert_canonical_job(
     db: AsyncSession,
     normalized: NormalizedJob,
     source_id: str | None = None,
+    monitor_id: str | None = None,
 ) -> Tuple[Job, bool]:
     """
     Insert or link a NormalizedJob to a canonical Job record.
@@ -60,8 +87,15 @@ async def upsert_canonical_job(
         )
     )
     if existing_rec is not None:
+        existing_rec.is_active = True
+        if source_id and not existing_rec.source_id:
+            existing_rec.source_id = source_id
+        if monitor_id and not existing_rec.monitor_id:
+            existing_rec.monitor_id = monitor_id
         job = await db.get(Job, existing_rec.job_id)
         if job is not None:
+            _enrich_canonical_job(job, normalized)
+            await db.flush()
             return job, False
 
     # 2. Exact normalized apply URL match
@@ -92,21 +126,16 @@ async def upsert_canonical_job(
         source_rec = JobSourceRecord(
             job_id=existing_job.id,
             source_id=source_id,
+            monitor_id=monitor_id,
             source_name=normalized.source,
             external_id=normalized.external_id,
             source_url=normalized.apply_url,
             raw_payload=normalized.raw_payload,
+            is_active=True,
             discovered_at=normalized.discovered_at,
         )
         db.add(source_rec)
-        # Enrich canonical record if missing fields
-        if not existing_job.description and normalized.description:
-            existing_job.description = normalized.description
-        if normalized.required_skills:
-            merged_skills = list(
-                dict.fromkeys((existing_job.required_skills or []) + normalized.required_skills)
-            )
-            existing_job.required_skills = merged_skills
+        _enrich_canonical_job(existing_job, normalized)
         await db.flush()
         return existing_job, False
 
@@ -115,8 +144,10 @@ async def upsert_canonical_job(
         title=normalized.title,
         company=normalized.company,
         location=normalized.location,
+        department=normalized.department,
         employment_type=normalized.employment_type,
         workplace_type=normalized.workplace_type,
+        experience_level=normalized.experience_level,
         description=normalized.description,
         required_skills=normalized.required_skills,
         salary_min=normalized.salary_min,
@@ -137,10 +168,12 @@ async def upsert_canonical_job(
     source_rec = JobSourceRecord(
         job_id=new_job.id,
         source_id=source_id,
+        monitor_id=monitor_id,
         source_name=normalized.source,
         external_id=normalized.external_id,
         source_url=normalized.apply_url,
         raw_payload=normalized.raw_payload,
+        is_active=True,
         discovered_at=normalized.discovered_at,
     )
     db.add(source_rec)

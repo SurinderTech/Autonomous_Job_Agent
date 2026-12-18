@@ -14,6 +14,14 @@ from app.sources.base import (
 class ArbeitnowSource(JobSource):
     source_name = "arbeitnow"
     allowed_domains = {"www.arbeitnow.com", "arbeitnow.com"}
+    requires_api_key = False
+    supports_company_boards = False
+    docs_url = "https://www.arbeitnow.com/api/job-board-api"
+    rate_limit_note = "No API key required; public European & remote jobs API"
+    requires_api_key = False
+    supports_company_boards = False
+    docs_url = "https://www.arbeitnow.com/api/job-board-api"
+    rate_limit_note = "No API key required; public European & remote job feed"
 
     async def fetch_jobs(self, query: str = "", **kwargs: Any) -> list[NormalizedJob]:
         url = "https://www.arbeitnow.com/api/job-board-api"

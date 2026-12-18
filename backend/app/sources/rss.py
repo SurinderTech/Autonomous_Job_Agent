@@ -17,6 +17,13 @@ from app.sources.base import (
 
 class RSSSource(JobSource):
     source_name = "rss"
+    requires_api_key = False
+    supports_company_boards = True
+    docs_url = "https://www.rssboard.org/rss-specification"
+    rate_limit_note = "No API key required; supply public RSS/Atom feed URL"
+    requires_api_key = False
+    supports_company_boards = True
+    rate_limit_note = "No API key required; add valid public RSS/Atom job feed URLs"
 
     async def fetch_jobs(self, query: str, **kwargs: Any) -> list[NormalizedJob]:
         feed_url = query.strip()

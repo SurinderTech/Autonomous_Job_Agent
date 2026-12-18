@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 import time
 
 from loguru import logger
-from sqlalchemy import select
+from sqlalchemy import distinct, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.engine.deduplicator import upsert_canonical_job
@@ -15,6 +15,7 @@ from app.models.entities import (
     JobMatch,
     JobPreference,
     JobSource,
+    JobSourceRecord,
     NotificationPreference,
     SourceMonitor,
     SystemLog,
@@ -29,13 +30,16 @@ async def process_normalized_jobs_for_users(
     db: AsyncSession,
     normalized_jobs: list[NormalizedJob],
     source_id: str | None = None,
+    monitor_id: str | None = None,
 ) -> dict[str, int]:
     """Deduplicate normalized jobs, match against active users, and dispatch alerts."""
     created_jobs: list[Job] = []
     dedup_count = 0
 
     for norm_job in normalized_jobs:
-        job, is_new = await upsert_canonical_job(db, norm_job, source_id=source_id)
+        job, is_new = await upsert_canonical_job(
+            db, norm_job, source_id=source_id, monitor_id=monitor_id
+        )
         if is_new:
             created_jobs.append(job)
         else:
@@ -100,33 +104,91 @@ async def process_normalized_jobs_for_users(
     }
 
 
-async def run_source_crawl(db: AsyncSession, source: JobSource) -> CrawlRun:
-    """Execute one crawl run for a JobSource across its enabled SourceMonitors."""
+async def _mark_expired_monitor_jobs(
+    db: AsyncSession,
+    monitor_id: str,
+    active_external_ids: set[str],
+) -> int:
+    """
+    Mark active JobSourceRecords for a monitor inactive when omitted from a healthy
+    full-board ATS snapshot, and mark canonical Jobs inactive when zero active sources remain.
+    """
+    active_records = (
+        await db.scalars(
+            select(JobSourceRecord).where(
+                JobSourceRecord.monitor_id == monitor_id,
+                JobSourceRecord.is_active.is_(True),
+            )
+        )
+    ).all()
+    touched_job_ids: set[str] = set()
+    for rec in active_records:
+        if rec.external_id not in active_external_ids:
+            rec.is_active = False
+            touched_job_ids.add(rec.job_id)
+
+    if not touched_job_ids:
+        return 0
+
+    await db.flush()
+    expired_jobs = 0
+    for job_id in touched_job_ids:
+        remaining_active = await db.scalar(
+            select(func.count(JobSourceRecord.id)).where(
+                JobSourceRecord.job_id == job_id,
+                JobSourceRecord.is_active.is_(True),
+            )
+        )
+        if (remaining_active or 0) == 0:
+            job = await db.get(Job, job_id)
+            if job is not None and job.is_active:
+                job.is_active = False
+                expired_jobs += 1
+    await db.flush()
+    return expired_jobs
+
+
+async def run_source_crawl(
+    db: AsyncSession,
+    source: JobSource,
+    monitor_id: str | None = None,
+) -> CrawlRun:
+    """Execute one crawl run for a JobSource across its enabled SourceMonitors (or a single monitor)."""
     start = time.monotonic()
     now = datetime.now(timezone.utc)
-    crawl_run = CrawlRun(source_id=source.id, status="running", started_at=now)
+    crawl_run = CrawlRun(
+        source_id=source.id,
+        monitor_id=monitor_id,
+        status="running",
+        started_at=now,
+    )
     db.add(crawl_run)
     await db.flush()
 
     adapter = get_source_adapter(source.adapter_type)
-    monitors = (
-        await db.scalars(
-            select(SourceMonitor).where(
-                SourceMonitor.source_id == source.id,
-                SourceMonitor.is_enabled.is_(True),
-            )
-        )
-    ).all()
+    monitor_stmt = select(SourceMonitor).where(SourceMonitor.source_id == source.id)
+    if monitor_id is not None:
+        monitor_stmt = monitor_stmt.where(SourceMonitor.id == monitor_id)
+    else:
+        monitor_stmt = monitor_stmt.where(SourceMonitor.is_enabled.is_(True))
+    targets = (await db.scalars(monitor_stmt)).all()
 
-    fetched_items: list[NormalizedJob] = []
+    total_fetched = 0
+    total_created = 0
+    total_deduplicated = 0
+    total_expired = 0
     errors: list[str] = []
 
-    targets = monitors if monitors else []
-    if not targets and source.adapter_type == "arbeitnow":
-        # Arbeitnow can be polled globally without a specific company monitor
+    if not targets and monitor_id is None and source.adapter_type in {"arbeitnow", "remotive", "remoteok"}:
+        # Global public job feeds can be polled without a per-company monitor
         try:
-            fetched_items.extend(await adapter.fetch_jobs(""))
+            items = await adapter.fetch_jobs("")
+            total_fetched += len(items)
+            stats = await process_normalized_jobs_for_users(db, items, source_id=source.id)
+            total_created += stats["created"]
+            total_deduplicated += stats["deduplicated"]
         except Exception as exc:
+            logger.error(f"[{source.name}] Global feed crawl failed: {exc}")
             errors.append(str(exc))
 
     for monitor in targets:
@@ -136,23 +198,47 @@ async def run_source_crawl(db: AsyncSession, source: JobSource) -> CrawlRun:
                 company_name=monitor.company_name,
                 **(monitor.metadata_json or {}),
             )
-            fetched_items.extend(items)
+            total_fetched += len(items)
+            stats = await process_normalized_jobs_for_users(
+                db, items, source_id=source.id, monitor_id=monitor.id
+            )
+            total_created += stats["created"]
+            total_deduplicated += stats["deduplicated"]
+
+            if getattr(adapter, "supports_company_boards", True):
+                total_expired += await _mark_expired_monitor_jobs(
+                    db, monitor.id, {item.external_id for item in items}
+                )
+
             monitor.last_success_at = datetime.now(timezone.utc)
+            monitor.last_error = None
+            monitor.last_jobs_count = len(items)
+            monitor.total_jobs_collected = int(
+                (
+                    await db.scalar(
+                        select(func.count(distinct(JobSourceRecord.job_id))).where(
+                            JobSourceRecord.monitor_id == monitor.id,
+                            JobSourceRecord.is_active.is_(True),
+                        )
+                    )
+                )
+                or 0
+            )
         except Exception as exc:
             logger.error(f"[{source.name}] Monitor {monitor.identifier} failed: {exc}")
+            monitor.last_error = str(exc)[:1000]
             errors.append(f"{monitor.identifier}: {exc}")
 
-    stats = await process_normalized_jobs_for_users(db, fetched_items, source_id=source.id)
-
     elapsed_ms = int((time.monotonic() - start) * 1000)
-    crawl_run.jobs_fetched = len(fetched_items)
-    crawl_run.jobs_created = stats["created"]
-    crawl_run.jobs_deduplicated = stats["deduplicated"]
+    crawl_run.jobs_fetched = total_fetched
+    crawl_run.jobs_created = total_created
+    crawl_run.jobs_deduplicated = total_deduplicated
+    crawl_run.jobs_expired = total_expired
     crawl_run.duration_ms = elapsed_ms
     crawl_run.finished_at = datetime.now(timezone.utc)
 
     source.last_polled_at = crawl_run.finished_at
-    if errors and not fetched_items:
+    if errors and total_fetched == 0:
         crawl_run.status = "failed"
         crawl_run.error_message = "; ".join(errors)[:2000]
         source.health_status = "failing"

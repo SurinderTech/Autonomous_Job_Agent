@@ -6,6 +6,10 @@ from app.sources.firecrawl import FirecrawlSource
 from app.sources.greenhouse import GreenhouseSource
 from app.sources.jooble import JoobleSource
 from app.sources.lever import LeverSource
+from app.sources.personio import PersonioSource
+from app.sources.recruitee import RecruiteeSource
+from app.sources.remoteok import RemoteOKSource
+from app.sources.remotive import RemotiveSource
 from app.sources.rss import RSSSource
 from app.sources.smartrecruiters import SmartRecruitersSource
 from app.sources.workable import WorkableSource
@@ -16,6 +20,10 @@ ADAPTER_REGISTRY: dict[str, type[JobSource]] = {
     "ashby": AshbySource,
     "smartrecruiters": SmartRecruitersSource,
     "workable": WorkableSource,
+    "recruitee": RecruiteeSource,
+    "personio": PersonioSource,
+    "remotive": RemotiveSource,
+    "remoteok": RemoteOKSource,
     "adzuna": AdzunaSource,
     "jooble": JoobleSource,
     "arbeitnow": ArbeitnowSource,
