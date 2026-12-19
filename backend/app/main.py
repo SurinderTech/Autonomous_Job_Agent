@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.router import api_router
@@ -17,10 +18,14 @@ from app.sources.seed import DEFAULT_SOURCES, seed_default_sources
 async def lifespan(_: FastAPI):
     settings = get_settings()
     configure_logging(settings.DEBUG)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-    async with AsyncSessionLocal() as db:
-        await seed_default_sources(db)
+    try:
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with AsyncSessionLocal() as db:
+            await seed_default_sources(db)
+    except Exception as exc:
+        # Never crash ASGI startup on transient serverless database cold-start wakes.
+        logger.warning(f"Startup DB initialization deferred: {exc}")
     yield
 
 

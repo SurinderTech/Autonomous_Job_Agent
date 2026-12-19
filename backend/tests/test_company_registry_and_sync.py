@@ -457,3 +457,109 @@ async def test_scheduled_sync_auth_and_execution(
         )
         assert ok.status_code == 200
         assert ok.json()["sources_synced"] == 3
+
+
+@pytest.mark.asyncio
+async def test_public_ats_preview_and_orchestrated_auto_applier(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+):
+    from app.core.config import get_settings
+
+    monkeypatch.setattr("app.engine.matcher._has_configured_llm_key", lambda: False)
+    get_settings.cache_clear()
+
+    # 1. Guest landing-page ATS scan (no auth required)
+    sample_resume = (
+        "Jane Doe\n"
+        "Senior Python Engineer | jane@example.com | +1 555-234-5678\n"
+        "https://linkedin.com/in/janedoe | https://github.com/janedoe\n\n"
+        "SUMMARY\nExperienced backend developer specializing in FastAPI and PostgreSQL.\n\n"
+        "EXPERIENCE\n"
+        "- Built distributed APIs reducing p99 latency by 45% for 200k daily users.\n"
+        "- Automated deployment pipelines across Docker and Kubernetes.\n\n"
+        "EDUCATION\nB.S. Computer Science\n\n"
+        "SKILLS\nPython, FastAPI, PostgreSQL, Docker, Redis, Playwright"
+    )
+    preview = await client.post(
+        "/api/v1/profile/ats-preview",
+        data={"resume_text": sample_resume, "target_job_title": "Python Backend Engineer"},
+    )
+    assert preview.status_code == 200
+    body = preview.json()
+    assert body["ats_report"]["overall_score"] >= 55
+    assert "Python" in body["ats_report"]["detected_skills"]
+
+    # 2. Authenticated Orchestrated Auto-Applier dry-run on live matched job
+    reg = await client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "orch_tester@autonomous-job-agent.ai",
+            "password": "StrongPassword123",
+            "full_name": "Orch Tester",
+        },
+    )
+    assert reg.status_code == 201
+    headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+
+    # Ensure profile has resume text & skills
+    await client.put(
+        "/api/v1/profile",
+        headers=headers,
+        json={"headline": "Python Engineer", "summary": "FastAPI, Python, PostgreSQL"},
+    )
+
+    with respx.mock(assert_all_called=False) as mock:
+        mock.get("https://remotive.com/api/remote-jobs", params={"limit": "50"}).mock(
+            return_value=Response(
+                200,
+                json={
+                    "jobs": [
+                        {
+                            "id": 9912,
+                            "url": "https://jobs.example.com/roles/python-api",
+                            "title": "Python Backend Engineer",
+                            "company_name": "ExampleCorp",
+                            "category": "Software Development",
+                            "tags": ["python", "fastapi"],
+                            "job_type": "full_time",
+                            "candidate_required_location": "Remote",
+                            "description": "<p>Build FastAPI services with Python and PostgreSQL.</p>",
+                        }
+                    ]
+                },
+            )
+        )
+        mock.get("https://remoteok.com/api").mock(return_value=Response(200, json=[]))
+        mock.get("https://www.arbeitnow.com/api/job-board-api").mock(
+            return_value=Response(200, json={"data": []})
+        )
+        mock.get("https://jobs.example.com/roles/python-api").mock(
+            return_value=Response(
+                200,
+                text=(
+                    "<html><body><h1>Python Backend Engineer</h1>"
+                    "<p>Send resumes to careers@examplecorp.io</p></body></html>"
+                ),
+            )
+        )
+
+        orch = await client.post(
+            "/api/v1/agent/orchestrate",
+            headers=headers,
+            json={
+                "keywords": ["Python", "FastAPI"],
+                "min_match_score": 40,
+                "max_applications": 2,
+                "run_discovery": True,
+                "enable_email_apply": True,
+                "enable_form_apply": True,
+                "dry_run": True,
+            },
+        )
+        assert orch.status_code == 200
+        res = orch.json()
+        assert res["mode"] == "dry_run"
+        assert res["jobs_evaluated"] == 1
+        assert res["items"][0]["recipient_email"] == "careers@examplecorp.io"
+        assert res["items"][0]["email_status"] == "preview_ready"
+        assert res["items"][0]["form_status"] == "planned"

@@ -24,11 +24,11 @@ const LIVE_LOGS = [
 ];
 
 const METRICS = [
-  { value: "10", label: "Live Source Adapters" },
+  { value: "14", label: "Live Source Adapters" },
+  { value: "11", label: "Zero-API-Key Sources" },
   { value: "3-Layer", label: "URL · Hash · Fuzzy Dedupe" },
   { value: "6", label: "Weighted Match Criteria" },
   { value: "2", label: "Instant Alert Channels" },
-  { value: "100%", label: "Self-Hosted PostgreSQL" },
 ];
 
 const MARQUEE_PLATFORMS = [
@@ -37,21 +37,19 @@ const MARQUEE_PLATFORMS = [
   "Ashby ATS",
   "SmartRecruiters",
   "Workable",
-  "Adzuna Search",
-  "Jooble API",
+  "Recruitee ATS",
+  "Personio ATS",
+  "Remotive",
+  "RemoteOK",
   "Arbeitnow",
   "RSS Job Feeds",
+  "Adzuna Search",
+  "Jooble API",
   "Firecrawl v2",
-  "OpenRouter AI",
-  "Groq",
-  "Gemini",
-  "Brevo Email",
-  "Meta WhatsApp",
   "PDF & DOCX ATS Lab",
   "Playwright Auto-Apply",
   "Browserless CDP",
   "PostgreSQL 16",
-  "Celery + Redis",
 ];
 
 export function HeroSection({ isAuthenticated }: { isAuthenticated: boolean }) {

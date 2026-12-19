@@ -5,17 +5,18 @@ import Link from "next/link";
 import { Activity, ArrowRight, ChevronDown, Github, LayoutDashboard } from "lucide-react";
 import { getAuthToken } from "@/lib/api";
 import { HeroSection } from "@/components/landing/hero-section";
+import { ResumeScannerSection } from "@/components/landing/resume-scanner";
 import { ScrollWalkthrough } from "@/components/landing/scroll-walkthrough";
 import { StickyFlipDeck } from "@/components/landing/sticky-flip-deck";
 
 const FAQS = [
   {
     q: "How does Autonomous_Job_Agent avoid missing roles or spamming my inbox?",
-    a: "Celery Beat polls ATS boards every 3 minutes and search/RSS sources every 10–15 minutes. Every job goes through 3-layer deduplication, hard deterministic filters, and a minimum match threshold with quiet hours, daily rate limits, and per-channel database idempotency.",
+    a: "Hourly Vercel Schedules and Celery Beat poll ATS boards and global feeds automatically. Every job goes through 3-layer deduplication, hard deterministic filters, and a minimum match threshold with quiet hours, daily rate limits, and expired-job removal.",
   },
   {
     q: "Which job boards and search engines are supported?",
-    a: "Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Adzuna, Jooble, Arbeitnow, RSS job feeds, and Firecrawl v2 (for scraping company career pages or running live web job searches).",
+    a: "14 adapters total including 11 zero-API-key sources: Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee, Personio, Remotive, RemoteOK, Arbeitnow, and RSS feeds — plus optional Adzuna, Jooble, and Firecrawl v2.",
   },
   {
     q: "Where is my data stored?",
@@ -48,6 +49,9 @@ export default function LandingPage() {
           </a>
 
           <nav className="hidden items-center gap-6 text-xs font-semibold text-slate-600 md:flex">
+            <a href="#resume-scan" className="hover:text-violet-600 transition">
+              Resume Scan
+            </a>
             <a href="#walkthrough" className="hover:text-violet-600 transition">
               Step-by-Step
             </a>
@@ -106,6 +110,9 @@ export default function LandingPage() {
       <main>
         {/* 1. LiftmyCV-style Hero + Live Stream + Marquee */}
         <HeroSection isAuthenticated={isAuthenticated} />
+
+        {/* 1.5 Interactive Glowing ATS Resume Scanner Showcase */}
+        <ResumeScannerSection isAuthenticated={isAuthenticated} />
 
         {/* 2. JobRadar-style Step-by-Step Scroll Walkthrough + Dark Pipeline */}
         <ScrollWalkthrough />

@@ -43,9 +43,11 @@ export default function OverviewPage() {
   const [lastRun, setLastRun] = useState<AgentStartResult | null>(null);
   const [resumeToast, setResumeToast] = useState<string | null>(null);
 
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["dashboard"],
     queryFn: () => apiFetch<DashboardData>("/dashboard"),
+    retry: 2,
+    retryDelay: 1000,
   });
 
   const { data: sourcesOverview } = useQuery({
@@ -108,9 +110,25 @@ export default function OverviewPage() {
     return <div className="text-sm text-slate-400">Loading command center...</div>;
   }
   if (error || !data) {
+    const errMsg =
+      error instanceof Error
+        ? error.message
+        : "Failed to load dashboard data from the backend API.";
     return (
-      <Card className="text-sm text-rose-300">
-        Failed to load dashboard. Make sure the FastAPI backend is running.
+      <Card className="space-y-3 border-rose-500/30 bg-rose-500/5 text-sm text-rose-200">
+        <div className="font-semibold text-rose-300">Failed to load dashboard</div>
+        <p className="text-xs text-slate-300">{errMsg}</p>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" onClick={() => refetch()}>
+            Retry
+          </Button>
+          <Link
+            href="/login"
+            className="inline-flex items-center rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-200 hover:border-sky-500"
+          >
+            Sign in again
+          </Link>
+        </div>
       </Card>
     );
   }

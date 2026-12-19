@@ -17,6 +17,7 @@ from app.engine.direct_agent import (
     run_autonomous_discovery,
     scrape_job_posting_from_url,
 )
+from app.engine.orchestrator import run_orchestrated_auto_applier
 from app.engine.resume_tailor import tailor_resume_to_jd
 from app.engine.url_security import UnsafeURLError
 from app.models.entities import (
@@ -33,6 +34,7 @@ from app.schemas.api import (
     ApplyByEmailRequest,
     AutoApplyRequest,
     InspectJobUrlRequest,
+    OrchestrateApplyRequest,
     TailorResumeRequest,
 )
 from app.sources.base import NormalizedJob
@@ -113,6 +115,27 @@ async def start_autonomous_agent(
         keywords=payload.keywords,
         location=payload.location,
         source_adapters=payload.source_adapters or None,
+    )
+
+
+@router.post("/orchestrate")
+async def orchestrate_auto_apply(
+    payload: OrchestrateApplyRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    return await run_orchestrated_auto_applier(
+        db,
+        current_user,
+        keywords=payload.keywords,
+        location=payload.location,
+        min_match_score=payload.min_match_score,
+        max_applications=payload.max_applications,
+        run_discovery=payload.run_discovery,
+        enable_email_apply=payload.enable_email_apply,
+        enable_form_apply=payload.enable_form_apply,
+        dry_run=payload.dry_run,
+        submit_forms=payload.submit_forms,
     )
 
 

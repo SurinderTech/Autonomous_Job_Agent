@@ -448,7 +448,7 @@ async def run_autonomous_discovery(
                 )
             )
         ).all()
-        if not monitor_count:
+        if not monitor_count and src.adapter_type not in {"arbeitnow", "remotive", "remoteok"}:
             continue
         run = await run_source_crawl(db, src)
         polled_sources += 1

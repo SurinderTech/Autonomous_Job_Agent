@@ -36,10 +36,18 @@ export async function apiFetch<T>(
     headers.set("Authorization", `Bearer ${token}`);
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers,
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      headers,
+    });
+  } catch {
+    throw new ApiError(
+      0,
+      `Unable to reach API at ${API_BASE}. Make sure the FastAPI server is running or try again.`
+    );
+  }
 
   if (!res.ok) {
     let message = `Request failed (${res.status})`;
@@ -50,6 +58,17 @@ export async function apiFetch<T>(
       }
     } catch {
       // ignore json parse failure
+    }
+    if (
+      res.status === 401 &&
+      token &&
+      !path.startsWith("/auth/login") &&
+      !path.startsWith("/auth/register")
+    ) {
+      setAuthToken(null);
+      if (typeof window !== "undefined") {
+        window.location.replace("/login");
+      }
     }
     throw new ApiError(res.status, message);
   }
@@ -353,6 +372,36 @@ export interface AutoApplyResult {
   executed: boolean;
   message: string;
   screenshot_b64: string | null;
+}
+
+export interface OrchestrateApplyItem {
+  job_id: string;
+  title: string;
+  company: string;
+  match_score: number;
+  apply_url: string;
+  recipient_email: string | null;
+  email_subject: string | null;
+  email_status: string;
+  form_platform: string | null;
+  form_status: string;
+  form_message: string | null;
+  tailored_filename: string | null;
+  steps: { stage: string; status: string; detail: string }[];
+}
+
+export interface OrchestrateApplyResult {
+  run_id: string;
+  mode: string;
+  status: string;
+  summary: string;
+  discovery_summary: string | null;
+  jobs_evaluated: number;
+  emails_sent: number;
+  forms_filled: number;
+  forms_submitted: number;
+  items: OrchestrateApplyItem[];
+  ran_at: string;
 }
 
 export interface IntegrationStatus {

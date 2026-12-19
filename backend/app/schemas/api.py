@@ -407,6 +407,18 @@ class AutoApplyRequest(BaseModel):
     custom_resume_filename: str | None = Field(default=None, max_length=255)
 
 
+class OrchestrateApplyRequest(BaseModel):
+    keywords: list[str] = Field(default_factory=list)
+    location: str | None = Field(default=None, max_length=255)
+    min_match_score: float = Field(default=70.0, ge=0.0, le=100.0)
+    max_applications: int = Field(default=3, ge=1, le=5)
+    run_discovery: bool = False
+    enable_email_apply: bool = True
+    enable_form_apply: bool = True
+    dry_run: bool = True
+    submit_forms: bool = False
+
+
 class IntegrationUpsertRequest(BaseModel):
     api_key: str = Field(min_length=1, max_length=1024)
     extra_config: dict[str, Any] = Field(default_factory=dict)

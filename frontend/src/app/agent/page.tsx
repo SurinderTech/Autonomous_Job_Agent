@@ -27,6 +27,7 @@ import {
   ATSReport,
   AutoApplyResult,
   InspectUrlResult,
+  OrchestrateApplyResult,
   TailoredResumeResult,
 } from "@/lib/api";
 import { Badge, Button, Card, Input, Textarea } from "@/components/ui";
@@ -68,13 +69,23 @@ function AgentStudioContent() {
   const qc = useQueryClient();
   const resumeInputRef = useRef<HTMLInputElement | null>(null);
 
-  const initialTab = (searchParams.get("tab") as "discover" | "url" | "history") || "url";
+  const initialTab =
+    (searchParams.get("tab") as "discover" | "url" | "orchestrate" | "history") || "url";
   const initialUrl = searchParams.get("url") || "";
 
-  const [tab, setTab] = useState<"discover" | "url" | "history">(initialTab);
+  const [tab, setTab] = useState<"discover" | "url" | "orchestrate" | "history">(initialTab);
   const [keywords, setKeywords] = useState("Python, FastAPI, AI Engineer");
   const [location, setLocation] = useState("Remote");
   const [discoveryResult, setDiscoveryResult] = useState<AgentStartResult | null>(null);
+
+  // Orchestrated Auto-Applier Pipeline state
+  const [minMatchScore, setMinMatchScore] = useState(70);
+  const [maxApplications, setMaxApplications] = useState(3);
+  const [runDiscoveryFirst, setRunDiscoveryFirst] = useState(false);
+  const [enableEmailApply, setEnableEmailApply] = useState(true);
+  const [enableFormApply, setEnableFormApply] = useState(true);
+  const [submitForms, setSubmitForms] = useState(false);
+  const [orchestrateResult, setOrchestrateResult] = useState<OrchestrateApplyResult | null>(null);
 
   // Candidate identity & master resume state right inside Agent Studio
   const { data: profile } = useQuery({
@@ -244,6 +255,35 @@ function AgentStudioContent() {
     onError: (err: Error) => setErrorMsg(err.message),
   });
 
+  const orchestrateMutation = useMutation({
+    mutationFn: (dryRun: boolean) =>
+      apiFetch<OrchestrateApplyResult>("/agent/orchestrate", {
+        method: "POST",
+        body: JSON.stringify({
+          keywords: keywords
+            .split(",")
+            .map((k) => k.trim())
+            .filter(Boolean),
+          location: location.trim() || null,
+          min_match_score: minMatchScore,
+          max_applications: maxApplications,
+          run_discovery: runDiscoveryFirst,
+          enable_email_apply: enableEmailApply,
+          enable_form_apply: enableFormApply,
+          dry_run: dryRun,
+          submit_forms: !dryRun && submitForms,
+        }),
+      }),
+    onSuccess: (res) => {
+      setErrorMsg(null);
+      setOrchestrateResult(res);
+      qc.invalidateQueries({ queryKey: ["agent-history"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      qc.invalidateQueries({ queryKey: ["applications"] });
+    },
+    onError: (err: Error) => setErrorMsg(err.message),
+  });
+
   const sendEmailMutation = useMutation({
     mutationFn: () => {
       const useTailored = attachResume && attachmentMode === "tailored" && tailored;
@@ -345,6 +385,16 @@ function AgentStudioContent() {
             }`}
           >
             Discovery Agent
+          </button>
+          <button
+            onClick={() => setTab("orchestrate")}
+            className={`rounded-md px-3 py-1.5 font-medium cursor-pointer ${
+              tab === "orchestrate"
+                ? "bg-violet-500/25 text-violet-200"
+                : "text-slate-400 hover:text-white"
+            }`}
+          >
+            Auto-Applier Pipeline
           </button>
           <button
             onClick={() => setTab("history")}
@@ -903,6 +953,197 @@ function AgentStudioContent() {
                 </Card>
               </div>
             </>
+          )}
+        </div>
+      )}
+
+      {tab === "orchestrate" && (
+        <div className="space-y-4">
+          <Card className="space-y-4 border-violet-500/30 bg-gradient-to-br from-[#0e1420] to-[#151029]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-sm font-semibold text-white">
+                <Sparkles className="h-4 w-4 text-violet-400" />
+                Orchestrated Auto Job Applier Pipeline
+              </div>
+              <Badge className="border-violet-500/30 bg-violet-500/10 text-violet-300">
+                Match → Tailor DOCX → HR Email + Career Form
+              </Badge>
+            </div>
+            <p className="text-xs text-slate-400">
+              Coordinates live job discovery, per-JD resume tailoring, HR email outreach via Brevo,
+              and career page auto-fill via Playwright across your top unapplied matches.
+            </p>
+
+            <div className="grid gap-3 sm:grid-cols-4">
+              <div>
+                <label className="mb-1 block text-[11px] text-slate-400">
+                  Min Match Score ({minMatchScore}%)
+                </label>
+                <Input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={minMatchScore}
+                  onChange={(e) => setMinMatchScore(Number(e.target.value) || 0)}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] text-slate-400">
+                  Max Jobs Per Run (1–5)
+                </label>
+                <Input
+                  type="number"
+                  min={1}
+                  max={5}
+                  value={maxApplications}
+                  onChange={(e) =>
+                    setMaxApplications(Math.min(5, Math.max(1, Number(e.target.value) || 1)))
+                  }
+                />
+              </div>
+              <Input
+                className="sm:col-span-2 self-end"
+                value={keywords}
+                onChange={(e) => setKeywords(e.target.value)}
+                placeholder="Keywords (if running live discovery first)"
+              />
+            </div>
+
+            <div className="flex flex-wrap gap-4 text-xs text-slate-300">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={runDiscoveryFirst}
+                  onChange={(e) => setRunDiscoveryFirst(e.target.checked)}
+                />
+                Crawl live sources before applying
+              </label>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={enableEmailApply}
+                  onChange={(e) => setEnableEmailApply(e.target.checked)}
+                />
+                Send HR outreach email when recruiter email found
+              </label>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={enableFormApply}
+                  onChange={(e) => setEnableFormApply(e.target.checked)}
+                />
+                Fill career page form (Playwright)
+              </label>
+              <label className="flex items-center gap-2 text-amber-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={submitForms}
+                  onChange={(e) => setSubmitForms(e.target.checked)}
+                />
+                Auto-click Submit on live career forms
+              </label>
+            </div>
+
+            <div className="flex flex-wrap gap-2.5">
+              <Button
+                variant="secondary"
+                onClick={() => orchestrateMutation.mutate(true)}
+                disabled={orchestrateMutation.isPending}
+              >
+                <Wand2 className="h-4 w-4" />
+                {orchestrateMutation.isPending ? "Running Pipeline..." : "Preview Plan (Dry Run)"}
+              </Button>
+              <Button
+                onClick={() => orchestrateMutation.mutate(false)}
+                disabled={orchestrateMutation.isPending}
+                className="bg-violet-600 hover:bg-violet-500"
+              >
+                <Send className="h-4 w-4" />
+                {orchestrateMutation.isPending
+                  ? "Orchestrating Applications..."
+                  : "Launch Live Auto-Apply"}
+              </Button>
+            </div>
+          </Card>
+
+          {orchestrateResult && (
+            <Card className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-sm font-semibold text-white">{orchestrateResult.summary}</div>
+                <Badge className="border-emerald-500/30 bg-emerald-500/10 text-emerald-300">
+                  {orchestrateResult.mode}
+                </Badge>
+              </div>
+              {orchestrateResult.discovery_summary && (
+                <div className="rounded-lg border border-sky-500/30 bg-sky-500/10 p-3 text-xs text-sky-200">
+                  {orchestrateResult.discovery_summary}
+                </div>
+              )}
+              {orchestrateResult.items.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-slate-700 p-4 text-xs text-slate-400">
+                  No unapplied active jobs matched ≥ {minMatchScore}%. Lower the threshold, enable
+                  &ldquo;Crawl live sources before applying&rdquo;, or run Discovery Agent first.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {orchestrateResult.items.map((item) => (
+                    <div
+                      key={item.job_id}
+                      className="rounded-lg border border-slate-800 bg-[#0b0f17] p-3.5 text-xs space-y-2.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="text-sm font-semibold text-white">
+                            {item.title}{" "}
+                            <span className="font-normal text-slate-400">@ {item.company}</span>
+                          </div>
+                          <div className="text-[11px] text-slate-400">
+                            {Math.round(item.match_score)}% match ·{" "}
+                            <a
+                              href={item.apply_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-sky-400 hover:underline"
+                            >
+                              {item.apply_url}
+                            </a>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          <Badge>Email: {item.email_status}</Badge>
+                          <Badge>Form: {item.form_status}</Badge>
+                        </div>
+                      </div>
+
+                      <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-5">
+                        {item.steps.map((st, idx) => (
+                          <div
+                            key={idx}
+                            className="rounded border border-slate-800 bg-[#0e1420] p-2 text-[11px]"
+                          >
+                            <div className="flex items-center justify-between font-semibold uppercase text-slate-300">
+                              <span>{st.stage.replace("_", " ")}</span>
+                              <span
+                                className={
+                                  st.status === "done"
+                                    ? "text-emerald-400"
+                                    : st.status === "failed"
+                                      ? "text-rose-400"
+                                      : "text-sky-400"
+                                }
+                              >
+                                {st.status}
+                              </span>
+                            </div>
+                            <div className="mt-1 text-slate-400 line-clamp-2">{st.detail}</div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
           )}
         </div>
       )}

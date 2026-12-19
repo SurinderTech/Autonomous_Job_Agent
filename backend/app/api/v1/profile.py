@@ -242,3 +242,48 @@ async def run_ats_analysis(
     profile.ats_report = report
     await db.commit()
     return report
+
+
+@router.post("/ats-preview")
+async def preview_public_resume_scan(
+    file: UploadFile | None = File(default=None),
+    resume_text: str | None = Form(default=None),
+    target_job_title: str | None = Form(default=None),
+    target_job_description: str | None = Form(default=None),
+) -> dict[str, Any]:
+    """Stateless public ATS resume scanner for landing-page visitors (PDF/DOCX/TXT, no DB write)."""
+    max_public_bytes = 3 * 1024 * 1024
+    extracted_text = (resume_text or "").strip()
+    filename = "resume-text.txt"
+
+    if file is not None:
+        raw = await file.read()
+        if len(raw) > max_public_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Resume file exceeds 3 MB preview limit.",
+            )
+        filename = file.filename or "resume.pdf"
+        extracted_text = extract_text_from_resume(raw, filename)
+
+    if not extracted_text or len(extracted_text.strip()) < 40:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Could not extract readable text. Upload a text-based PDF, DOCX, or TXT resume.",
+        )
+
+    report = await analyze_resume_ats(
+        extracted_text,
+        None,
+        [],
+        target_job_title=target_job_title.strip() if target_job_title else None,
+        target_job_description=target_job_description.strip() if target_job_description else None,
+        use_llm=False,
+    )
+    preview_lines = [ln.strip() for ln in extracted_text.splitlines() if ln.strip()][:8]
+    return {
+        "filename": filename,
+        "extracted_chars": len(extracted_text),
+        "preview_lines": preview_lines,
+        "ats_report": report,
+    }

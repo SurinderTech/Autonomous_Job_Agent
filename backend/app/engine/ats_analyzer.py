@@ -50,6 +50,7 @@ async def analyze_resume_ats(
     target_job_title: str | None = None,
     target_job_description: str | None = None,
     target_job_url: str | None = None,
+    use_llm: bool = True,
 ) -> dict[str, Any]:
     """Perform an ATS readiness audit and optional target job keyword gap analysis."""
     text = (resume_text or "").strip()
@@ -175,7 +176,7 @@ async def analyze_resume_ats(
         verdict = "Low ATS Readiness"
 
     tailoring_tips: list[str] = []
-    api_key = _resolve_llm_api_key()
+    api_key = _resolve_llm_api_key() if use_llm else None
     if api_key and text:
         settings = get_settings()
         try:
