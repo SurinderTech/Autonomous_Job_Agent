@@ -687,3 +687,63 @@ async def test_universal_chat_auto_apply_role_filter_and_browserless_fallback(
         # Off-role Sales Executive must never appear in evaluated items
         titles = [c["title"] for c in data["cards"]]
         assert "Enterprise Sales Account Executive" not in titles
+
+
+@pytest.mark.asyncio
+async def test_email_apply_sends_gmail_bcc_and_applications_endpoint(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+):
+    import json
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("BREVO_API_KEY", "xkeysib-test-key")
+    monkeypatch.setenv("BREVO_SENDER_EMAIL", "alerts@autonomous-job-agent.ai")
+    get_settings.cache_clear()
+
+    reg = await client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "bcc_tester@gmail.com",
+            "password": "StrongPassword123",
+            "full_name": "BCC Tester",
+        },
+    )
+    assert reg.status_code == 201
+    headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+
+    captured_payloads: list[dict] = []
+
+    def _capture_brevo(request):
+        captured_payloads.append(json.loads(request.content.decode("utf-8")))
+        return Response(201, json={"messageId": "<msg-brevo-999@brevo.test>"})
+
+    with respx.mock(assert_all_called=True) as mock:
+        mock.post("https://api.brevo.com/v3/smtp/email").mock(side_effect=_capture_brevo)
+
+        send_res = await client.post(
+            "/api/v1/agent/apply-email",
+            headers=headers,
+            json={
+                "url": "https://careers.example.com/jobs/python-dev",
+                "job_title": "Python Backend Developer",
+                "company": "VerifyCorp",
+                "recipient_email": "hr@verifycorp.com",
+                "subject": "Application for Python Backend Developer",
+                "body": "Dear Hiring Team,\n\nI would love to apply for the Python Backend Developer position.",
+                "attach_resume": False,
+            },
+        )
+        assert send_res.status_code == 200
+        res_json = send_res.json()
+        assert res_json["provider_message_id"] == "<msg-brevo-999@brevo.test>"
+        assert res_json["bcc_sent_to"] == "bcc_tester@gmail.com"
+        assert captured_payloads[0]["bcc"] == [{"email": "bcc_tester@gmail.com"}]
+
+    apps = await client.get("/api/v1/jobs/applications?status_filter=applied_only", headers=headers)
+    assert apps.status_code == 200
+    items = apps.json()
+    assert len(items) == 1
+    assert items[0]["company"] == "VerifyCorp"
+    assert items[0]["recipient_email"] == "hr@verifycorp.com"
+    assert items[0]["provider_message_id"] == "<msg-brevo-999@brevo.test>"
+    assert items[0]["bcc_copy"] is True

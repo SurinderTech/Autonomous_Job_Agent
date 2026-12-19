@@ -178,6 +178,26 @@ class SaveJobRequest(BaseModel):
     notes: str = ""
 
 
+class ApplicationRecordResponse(BaseModel):
+    job_id: str
+    title: str
+    company: str
+    location: str | None = None
+    primary_source: str
+    apply_url: str
+    status: str
+    notes: str = ""
+    applied_at: datetime | None = None
+    updated_at: datetime
+    match_score: float | None = None
+    method: str | None = None
+    recipient_email: str | None = None
+    provider_message_id: str | None = None
+    bcc_copy: bool = False
+    has_screenshot: bool = False
+    delivery_summary: str | None = None
+
+
 class MatchResponse(BaseModel):
     id: str
     job_id: str

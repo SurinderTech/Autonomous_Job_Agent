@@ -349,7 +349,13 @@ async def apply_via_email(
                 "detail": result.provider_message_id or result.error or "",
             },
         ],
-        payload={"job_id": job_id, "attached_resume": bool(attachment_b64), "attachment_name": attachment_name},
+        payload={
+            "job_id": job_id,
+            "attached_resume": bool(attachment_b64),
+            "attachment_name": attachment_name,
+            "provider_message_id": result.provider_message_id,
+            "bcc_copy": bool(current_user.email and str(payload.recipient_email).lower() != current_user.email.lower()),
+        },
     )
     db.add(action_log)
     await db.commit()
@@ -368,7 +374,8 @@ async def apply_via_email(
         "provider_message_id": result.provider_message_id,
         "attached_resume": bool(attachment_b64),
         "resume_filename": attachment_name,
-        "message": f"Application email sent to {payload.recipient_email}.",
+        "bcc_sent_to": current_user.email,
+        "message": f"Application email sent to {payload.recipient_email} (BCC confirmation copy sent to {current_user.email}).",
     }
 
 

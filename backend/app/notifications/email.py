@@ -36,6 +36,7 @@ async def _send_brevo_email(
     *,
     attachments: list[dict[str, str]] | None = None,
     reply_to: dict[str, str] | None = None,
+    bcc_emails: list[str] | None = None,
     client: httpx.AsyncClient | None = None,
 ) -> DeliveryResult:
     settings = get_settings()
@@ -59,6 +60,14 @@ async def _send_brevo_email(
         payload["attachment"] = attachments
     if reply_to:
         payload["replyTo"] = reply_to
+    if bcc_emails:
+        clean_bcc = [
+            {"email": addr.strip()}
+            for addr in bcc_emails
+            if addr.strip() and addr.strip().lower() != recipient_email.strip().lower()
+        ]
+        if clean_bcc:
+            payload["bcc"] = clean_bcc
     try:
         if client is not None:
             resp = await client.post(url, headers=headers, json=payload, timeout=15.0)
@@ -154,9 +163,10 @@ async def send_job_application_email(
     candidate_email: str | None = None,
     resume_filename: str | None = None,
     resume_file_b64: str | None = None,
+    bcc_candidate_copy: bool = True,
     client: httpx.AsyncClient | None = None,
 ) -> DeliveryResult:
-    """Send a personalized job application email with the candidate's resume attached via Brevo."""
+    """Send a personalized job application email with the candidate's resume attached via Brevo, plus optional Gmail BCC receipt."""
     paragraphs = "".join(
         f"<p style='margin:0 0 12px;line-height:1.6'>{html.escape(p.strip())}</p>"
         for p in body_text.split("\n\n")
@@ -177,6 +187,7 @@ async def send_job_application_email(
         if candidate_email
         else None
     )
+    bcc_list = [candidate_email] if (bcc_candidate_copy and candidate_email) else None
     preview = f"Application '{subject}' -> {recipient_email}"
     return await _send_brevo_email(
         recipient_email,
@@ -185,5 +196,6 @@ async def send_job_application_email(
         preview,
         attachments=attachments,
         reply_to=reply_to,
+        bcc_emails=bcc_list,
         client=client,
     )

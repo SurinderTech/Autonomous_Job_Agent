@@ -104,6 +104,26 @@ export interface JobSummary {
   application_status: string;
 }
 
+export interface ApplicationRecord {
+  job_id: string;
+  title: string;
+  company: string;
+  location: string | null;
+  primary_source: string;
+  apply_url: string;
+  status: string;
+  notes: string;
+  applied_at: string | null;
+  updated_at: string;
+  match_score: number | null;
+  method: string | null;
+  recipient_email: string | null;
+  provider_message_id: string | null;
+  bcc_copy: boolean;
+  has_screenshot: boolean;
+  delivery_summary: string | null;
+}
+
 export interface JobDetail extends JobSummary {
   description: string;
   experience_min: number | null;

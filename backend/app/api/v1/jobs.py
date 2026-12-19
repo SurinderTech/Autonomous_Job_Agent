@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_user
 from app.db.session import get_db
 from app.models.entities import (
+    AgentActionLog,
     ApplicationTracking,
     Job,
     JobMatch,
@@ -14,7 +15,13 @@ from app.models.entities import (
     SavedJob,
     User,
 )
-from app.schemas.api import JobDetail, JobStatusUpdate, JobSummary, SaveJobRequest
+from app.schemas.api import (
+    ApplicationRecordResponse,
+    JobDetail,
+    JobStatusUpdate,
+    JobSummary,
+    SaveJobRequest,
+)
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
@@ -122,6 +129,110 @@ async def list_jobs(
             )
         )
     return results
+
+
+@router.get("/applications", response_model=list[ApplicationRecordResponse])
+async def list_tracked_applications(
+    status_filter: str | None = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[ApplicationRecordResponse]:
+    """Return tracked applications joined with job metadata and Brevo/Playwright delivery receipts."""
+    stmt = (
+        select(ApplicationTracking, Job)
+        .join(Job, ApplicationTracking.job_id == Job.id)
+        .where(ApplicationTracking.user_id == current_user.id)
+    )
+    if status_filter == "applied_only":
+        stmt = stmt.where(
+            ApplicationTracking.status.in_(["applied", "interviewing", "rejected"])
+        )
+    elif status_filter:
+        stmt = stmt.where(ApplicationTracking.status == status_filter)
+
+    rows = (
+        await db.execute(
+            stmt.order_by(
+                ApplicationTracking.applied_at.desc().nulls_last(),
+                ApplicationTracking.updated_at.desc(),
+            )
+        )
+    ).all()
+    if not rows:
+        return []
+
+    job_ids = [j.id for _, j in rows]
+    matches = {
+        m.job_id: m.overall_score
+        for m in (
+            await db.scalars(
+                select(JobMatch).where(
+                    JobMatch.user_id == current_user.id, JobMatch.job_id.in_(job_ids)
+                )
+            )
+        ).all()
+    }
+    action_logs = (
+        await db.scalars(
+            select(AgentActionLog)
+            .where(
+                AgentActionLog.user_id == current_user.id,
+                AgentActionLog.action_type.in_(["email_apply", "auto_apply"]),
+            )
+            .order_by(AgentActionLog.created_at.desc())
+            .limit(100)
+        )
+    ).all()
+
+    logs_by_job_id: dict[str, AgentActionLog] = {}
+    logs_by_url: dict[str, AgentActionLog] = {}
+    for log in action_logs:
+        p_job = (log.payload or {}).get("job_id") if isinstance(log.payload, dict) else None
+        if isinstance(p_job, str) and p_job not in logs_by_job_id:
+            logs_by_job_id[p_job] = log
+        if log.target_url and log.target_url not in logs_by_url:
+            logs_by_url[log.target_url] = log
+
+    out: list[ApplicationRecordResponse] = []
+    for track, job in rows:
+        matched_log = logs_by_job_id.get(job.id) or logs_by_url.get(job.apply_url)
+        provider_msg_id: str | None = None
+        bcc_copy = False
+        if matched_log is not None:
+            payload = matched_log.payload if isinstance(matched_log.payload, dict) else {}
+            raw_mid = payload.get("provider_message_id")
+            if isinstance(raw_mid, str) and raw_mid:
+                provider_msg_id = raw_mid
+            elif isinstance(matched_log.steps, list):
+                for st in matched_log.steps:
+                    if isinstance(st, dict) and st.get("action") == "send_brevo" and st.get("status") == "done":
+                        detail = str(st.get("detail") or "")
+                        if detail:
+                            provider_msg_id = detail
+            bcc_copy = bool(payload.get("bcc_copy"))
+
+        out.append(
+            ApplicationRecordResponse(
+                job_id=job.id,
+                title=job.title,
+                company=job.company,
+                location=job.location,
+                primary_source=job.primary_source,
+                apply_url=job.apply_url,
+                status=track.status,
+                notes=track.notes,
+                applied_at=track.applied_at,
+                updated_at=track.updated_at,
+                match_score=matches.get(job.id),
+                method=matched_log.action_type if matched_log else None,
+                recipient_email=matched_log.recipient_email if matched_log else None,
+                provider_message_id=provider_msg_id,
+                bcc_copy=bcc_copy,
+                has_screenshot=bool(matched_log and matched_log.screenshot_b64),
+                delivery_summary=matched_log.summary if matched_log else None,
+            )
+        )
+    return out
 
 
 @router.get("/{job_id}", response_model=JobDetail)
