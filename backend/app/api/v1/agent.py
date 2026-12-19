@@ -10,7 +10,12 @@ from app.api.deps import get_current_user
 from app.core.security import decrypt_secret
 from app.db.session import get_db
 from app.engine.ats_analyzer import analyze_resume_ats
-from app.engine.auto_apply import execute_playwright_auto_apply, inspect_application_form
+from app.engine.agent_chat import execute_universal_agent_chat
+from app.engine.auto_apply import (
+    execute_playwright_auto_apply,
+    get_playwright_diagnostics,
+    inspect_application_form,
+)
 from app.engine.deduplicator import upsert_canonical_job
 from app.engine.direct_agent import (
     draft_application_email,
@@ -30,6 +35,7 @@ from app.models.entities import (
 )
 from app.notifications.email import send_job_application_email
 from app.schemas.api import (
+    AgentChatRequest,
     AgentStartRequest,
     ApplyByEmailRequest,
     AutoApplyRequest,
@@ -136,6 +142,42 @@ async def orchestrate_auto_apply(
         enable_form_apply=payload.enable_form_apply,
         dry_run=payload.dry_run,
         submit_forms=payload.submit_forms,
+        restrict_to_resume_roles=payload.restrict_to_resume_roles,
+    )
+
+
+@router.get("/playwright-status")
+async def playwright_status(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    user_browserless_secret = None
+    browser_row = await db.scalar(
+        select(UserIntegration).where(
+            UserIntegration.user_id == current_user.id,
+            UserIntegration.provider == "browserless",
+            UserIntegration.is_enabled.is_(True),
+        )
+    )
+    if browser_row is not None:
+        try:
+            user_browserless_secret = decrypt_secret(browser_row.encrypted_key)
+        except Exception:
+            user_browserless_secret = None
+    return get_playwright_diagnostics(user_browserless_secret)
+
+
+@router.post("/chat")
+async def universal_agent_chat(
+    payload: AgentChatRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    return await execute_universal_agent_chat(
+        db,
+        current_user,
+        message=payload.message,
+        auto_apply_mode=payload.auto_apply_mode,
     )
 
 

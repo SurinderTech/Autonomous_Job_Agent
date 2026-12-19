@@ -17,6 +17,7 @@ import {
   Sliders,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { AgentChatDrawer } from "@/components/agent-chat-drawer";
 import { getAuthToken, setAuthToken } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -125,6 +126,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </header>
         <main className="flex-1 p-6 lg:p-8 max-w-7xl w-full mx-auto">{children}</main>
       </div>
+      <AgentChatDrawer />
     </div>
   );
 }

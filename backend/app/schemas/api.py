@@ -417,6 +417,12 @@ class OrchestrateApplyRequest(BaseModel):
     enable_form_apply: bool = True
     dry_run: bool = True
     submit_forms: bool = False
+    restrict_to_resume_roles: bool = True
+
+
+class AgentChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=2000)
+    auto_apply_mode: bool = False
 
 
 class IntegrationUpsertRequest(BaseModel):

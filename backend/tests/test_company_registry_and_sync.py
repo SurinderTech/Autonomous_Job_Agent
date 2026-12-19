@@ -563,3 +563,127 @@ async def test_public_ats_preview_and_orchestrated_auto_applier(
         assert res["items"][0]["recipient_email"] == "careers@examplecorp.io"
         assert res["items"][0]["email_status"] == "preview_ready"
         assert res["items"][0]["form_status"] == "planned"
+
+
+@pytest.mark.asyncio
+async def test_universal_chat_auto_apply_role_filter_and_browserless_fallback(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+):
+    from app.core.config import get_settings
+
+    monkeypatch.setattr("app.engine.matcher._has_configured_llm_key", lambda: False)
+    monkeypatch.setenv("BROWSERLESS_API_KEY", "test_browserless_token_123")
+    get_settings.cache_clear()
+
+    reg = await client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "chat_tester@autonomous-job-agent.ai",
+            "password": "StrongPassword123",
+            "full_name": "Chat Tester",
+        },
+    )
+    assert reg.status_code == 201
+    headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+
+    await client.put(
+        "/api/v1/profile",
+        headers=headers,
+        json={
+            "headline": "Python Backend Engineer",
+            "summary": "Python, FastAPI, PostgreSQL, Docker",
+            "experience_years": 3,
+            "experience_level": "mid-level",
+        },
+    )
+
+    pw_stat = await client.get("/api/v1/agent/playwright-status", headers=headers)
+    assert pw_stat.status_code == 200
+    assert pw_stat.json()["ready"] is True
+    assert pw_stat.json()["mode"] == "browserless_cloud"
+
+    # Seed one matching resume-role job and one off-resume role job
+    with respx.mock(assert_all_called=False) as mock:
+        mock.get("https://remotive.com/api/remote-jobs", params={"limit": "50"}).mock(
+            return_value=Response(
+                200,
+                json={
+                    "jobs": [
+                        {
+                            "id": 3001,
+                            "url": "https://jobs.example.com/backend-python",
+                            "title": "Python Backend Engineer",
+                            "company_name": "BackendCo",
+                            "category": "Software Development",
+                            "tags": ["python", "fastapi", "postgresql"],
+                            "job_type": "full_time",
+                            "candidate_required_location": "Remote",
+                            "description": "<p>Python, FastAPI, PostgreSQL, Docker.</p>",
+                        },
+                        {
+                            "id": 3002,
+                            "url": "https://jobs.example.com/account-executive",
+                            "title": "Enterprise Sales Account Executive",
+                            "company_name": "SalesCo",
+                            "category": "Sales",
+                            "tags": ["sales"],
+                            "job_type": "full_time",
+                            "candidate_required_location": "Remote",
+                            "description": "<p>Outbound B2B enterprise sales.</p>",
+                        },
+                    ]
+                },
+            )
+        )
+        mock.get("https://remoteok.com/api").mock(return_value=Response(200, json=[]))
+        mock.get("https://www.arbeitnow.com/api/job-board-api").mock(
+            return_value=Response(200, json={"data": []})
+        )
+        mock.get("https://jobs.example.com/backend-python").mock(
+            return_value=Response(200, text="<html><body><h1>Python Backend Engineer</h1></body></html>")
+        )
+        mock.post("https://production-sfo.browserless.io/function").mock(
+            return_value=Response(
+                200,
+                json={
+                    "finalStatus": "filled_preview",
+                    "steps": [{"step": 1, "action": "navigate", "status": "done"}],
+                    "screenshotB64": "ZmFrZV9wbmc=",
+                },
+            )
+        )
+
+        # Run discovery via Universal Chat
+        disc_chat = await client.post(
+            "/api/v1/agent/chat",
+            headers=headers,
+            json={"message": "Find Python FastAPI remote jobs", "auto_apply_mode": False},
+        )
+        assert disc_chat.status_code == 200
+        assert disc_chat.json()["actions_taken"][0]["tool"] == "discover_jobs"
+
+        # Check Playwright fallback execution directly
+        pw_run = await client.post(
+            "/api/v1/agent/auto-apply",
+            headers=headers,
+            json={"url": "https://jobs.example.com/backend-python", "submit": False},
+        )
+        assert pw_run.status_code == 200
+        assert pw_run.json()["executed"] is True
+        assert pw_run.json()["status"] == "filled_preview"
+
+        # Run Auto-Apply Mode (>70% + resume roles only) via Universal Chat (dry run)
+        chat_auto = await client.post(
+            "/api/v1/agent/chat",
+            headers=headers,
+            json={
+                "message": "Preview auto apply mode for jobs above 70%",
+                "auto_apply_mode": True,
+            },
+        )
+        assert chat_auto.status_code == 200
+        data = chat_auto.json()
+        assert data["actions_taken"][0]["tool"] == "orchestrated_auto_apply"
+        # Off-role Sales Executive must never appear in evaluated items
+        titles = [c["title"] for c in data["cards"]]
+        assert "Enterprise Sales Account Executive" not in titles

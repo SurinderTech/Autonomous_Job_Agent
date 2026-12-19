@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import tempfile
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from bs4 import BeautifulSoup
 import httpx
@@ -28,6 +28,10 @@ def detect_ats_platform(url: str) -> str:
         return "workable"
     if "smartrecruiters.com" in host:
         return "smartrecruiters"
+    if "recruitee.com" in host:
+        return "recruitee"
+    if "personio." in host:
+        return "personio"
     if "linkedin.com" in host:
         return "linkedin"
     return "generic"
@@ -238,23 +242,95 @@ async def inspect_application_form(
     }
 
 
-def resolve_playwright_ws_endpoint(user_browserless_secret: str | None = None) -> str | None:
-    """Resolve Browserless v2 or custom Playwright CDP WebSocket endpoint."""
+def _resolve_raw_browserless_secret(user_browserless_secret: str | None = None) -> tuple[str | None, str]:
+    """Return (secret_or_ws_url, source) where source is 'user' | 'env' | 'none'."""
     candidate = (user_browserless_secret or "").strip()
     if candidate:
-        if candidate.startswith(("ws://", "wss://")):
-            return candidate
-        return f"wss://production-sfo.browserless.io?token={candidate}"
-
+        return candidate, "user"
     settings = get_settings()
     if settings.PLAYWRIGHT_WS_ENDPOINT.strip():
-        return settings.PLAYWRIGHT_WS_ENDPOINT.strip()
+        return settings.PLAYWRIGHT_WS_ENDPOINT.strip(), "env"
     if settings.BROWSERLESS_API_KEY.strip():
-        token_or_url = settings.BROWSERLESS_API_KEY.strip()
-        if token_or_url.startswith(("ws://", "wss://")):
-            return token_or_url
-        return f"wss://production-sfo.browserless.io?token={token_or_url}"
-    return None
+        return settings.BROWSERLESS_API_KEY.strip(), "env"
+    return None, "none"
+
+
+def resolve_playwright_ws_endpoint(user_browserless_secret: str | None = None) -> str | None:
+    """Resolve Browserless v2 or custom Playwright WebSocket endpoint."""
+    candidate, _ = _resolve_raw_browserless_secret(user_browserless_secret)
+    if not candidate:
+        return None
+    if candidate.startswith(("ws://", "wss://")):
+        return candidate
+    if candidate.startswith(("http://", "https://")):
+        parsed = urlparse(candidate)
+        scheme = "wss" if parsed.scheme == "https" else "ws"
+        query = f"?{parsed.query}" if parsed.query else ""
+        return f"{scheme}://{parsed.netloc}{parsed.path}{query}"
+    return f"wss://production-sfo.browserless.io?token={candidate}"
+
+
+def resolve_browserless_function_url(user_browserless_secret: str | None = None) -> str | None:
+    """Resolve Browserless v2 HTTPS /function endpoint for serverless environments."""
+    candidate, _ = _resolve_raw_browserless_secret(user_browserless_secret)
+    if not candidate:
+        return None
+    if not candidate.startswith(("ws://", "wss://", "http://", "https://")):
+        return f"https://production-sfo.browserless.io/function?token={candidate}"
+    parsed = urlparse(candidate)
+    if "browserless.io" not in (parsed.hostname or "").lower():
+        return None
+    token = parse_qs(parsed.query).get("token", [""])[0]
+    if not token:
+        return None
+    return f"https://{parsed.netloc}/function?token={token}"
+
+
+def get_playwright_diagnostics(user_browserless_secret: str | None = None) -> dict[str, Any]:
+    """Return non-secret diagnostics for Playwright & Browserless auto-apply readiness."""
+    raw_secret, source = _resolve_raw_browserless_secret(user_browserless_secret)
+    ws_endpoint = resolve_playwright_ws_endpoint(user_browserless_secret)
+    fn_url = resolve_browserless_function_url(user_browserless_secret)
+    is_vercel = bool(os.getenv("VERCEL"))
+    try:
+        import playwright  # type: ignore  # noqa: F401
+
+        playwright_installed = True
+    except ImportError:
+        playwright_installed = False
+
+    if fn_url or ws_endpoint:
+        mode = "browserless_cloud"
+        ready = True
+        message = f"Cloud browser ready ({source} credential configured)."
+    elif not is_vercel and playwright_installed:
+        mode = "local_chromium"
+        ready = True
+        message = "Local Playwright Chromium runtime ready."
+    elif is_vercel:
+        mode = "not_configured"
+        ready = False
+        message = (
+            "Browserless token is missing on Vercel. Add BROWSERLESS_API_KEY in Settings & Keys "
+            "(or Vercel env vars) to execute real cloud browser fills."
+        )
+    else:
+        mode = "not_configured"
+        ready = False
+        message = (
+            "Playwright is not installed locally and no Browserless token is configured. "
+            "Add a Browserless API key in Settings & Keys or run `pip install playwright && playwright install chromium`."
+        )
+
+    return {
+        "ready": ready,
+        "mode": mode,
+        "source": source,
+        "is_vercel": is_vercel,
+        "playwright_installed": playwright_installed,
+        "browserless_configured": bool(raw_secret),
+        "message": message,
+    }
 
 
 async def _find_field_locator(page: Any, field: dict[str, Any]) -> Any | None:
@@ -279,6 +355,130 @@ async def _find_field_locator(page: Any, field: dict[str, Any]) -> Any | None:
     return None
 
 
+async def _execute_via_browserless_function(
+    fn_url: str,
+    plan: dict[str, Any],
+    *,
+    submit: bool,
+    resume_b64: str | None,
+    resume_filename: str,
+) -> dict[str, Any]:
+    """Serverless-safe Browserless v2 /function fallback using pure HTTPS (no local Node driver needed)."""
+    js_code = """
+export default async ({ page, context }) => {
+  await page.setViewport({ width: 1280, height: 900 });
+  await page.goto(context.url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+  await new Promise((r) => setTimeout(r, 1000));
+  const steps = [{ step: 1, action: 'navigate', detail: context.url, status: 'done' }];
+
+  for (let i = 0; i < context.fields.length; i++) {
+    const f = context.fields[i];
+    const stepNo = i + 2;
+    try {
+      if (f.type === 'file') {
+        const uploaded = await page.evaluate((sel, b64, name) => {
+          if (!b64) return 'no_file';
+          const el = document.querySelector(sel) || document.querySelector('input[type="file"]');
+          if (!el) return 'not_found';
+          const bin = atob(b64);
+          const arr = new Uint8Array(bin.length);
+          for (let k = 0; k < bin.length; k++) arr[k] = bin.charCodeAt(k);
+          const file = new File([arr], name || 'resume.pdf', { type: 'application/octet-stream' });
+          const dt = new DataTransfer();
+          dt.items.add(file);
+          el.files = dt.files;
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+          return 'done';
+        }, f.selector || '', context.resumeB64 || '', context.resumeFilename || 'resume.pdf');
+        steps.push({ ...f, step: stepNo, action: 'upload_resume', status: uploaded === 'done' ? 'done' : `skipped_${uploaded}` });
+        continue;
+      }
+      if (!f.value) {
+        steps.push({ ...f, step: stepNo, action: 'fill_field', status: 'skipped_empty' });
+        continue;
+      }
+      const res = await page.evaluate((sel, label, val) => {
+        let el = sel ? document.querySelector(sel) : null;
+        if (!el && label) {
+          const inputs = Array.from(document.querySelectorAll('input, textarea, select'));
+          const low = label.toLowerCase();
+          el = inputs.find((n) => ((n.getAttribute('aria-label') || n.getAttribute('placeholder') || n.name || '').toLowerCase().includes(low))) || null;
+        }
+        if (!el) return 'not_found';
+        el.focus();
+        if (el.tagName.toLowerCase() === 'select') {
+          const opt = Array.from(el.options).find((o) => o.value === val || o.text.toLowerCase().includes(val.toLowerCase()));
+          if (opt) el.value = opt.value;
+        } else {
+          el.value = val;
+        }
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        return 'done';
+      }, f.selector || '', f.label || '', String(f.value));
+      steps.push({ ...f, step: stepNo, action: 'fill_field', status: res === 'done' ? 'done' : 'skipped_not_found' });
+    } catch (err) {
+      steps.push({ ...f, step: stepNo, action: 'fill_field', status: 'failed', error: String(err) });
+    }
+  }
+
+  let finalStatus = 'filled_preview';
+  if (context.submit) {
+    const clicked = await page.evaluate(() => {
+      const btn = document.querySelector('button[type="submit"], input[type="submit"]') ||
+        Array.from(document.querySelectorAll('button')).find((b) => /submit|apply/i.test(b.textContent || ''));
+      if (!btn) return false;
+      btn.click();
+      return true;
+    });
+    if (clicked) {
+      await new Promise((r) => setTimeout(r, 2000));
+      finalStatus = 'submitted';
+      steps.push({ step: steps.length + 1, action: 'submit', detail: page.url(), status: 'done' });
+    } else {
+      steps.push({ step: steps.length + 1, action: 'submit', detail: 'Submit button not found automatically', status: 'needs_manual_submit' });
+    }
+  }
+  const screenshotB64 = await page.screenshot({ encoding: 'base64', fullPage: false });
+  return { finalStatus, steps, screenshotB64 };
+};
+""".strip()
+
+    async with httpx.AsyncClient(timeout=65.0) as client:
+        resp = await client.post(
+            fn_url,
+            headers={"Content-Type": "application/json"},
+            json={
+                "code": js_code,
+                "context": {
+                    "url": plan["url"],
+                    "fields": plan["fields"],
+                    "submit": submit,
+                    "resumeB64": resume_b64 or "",
+                    "resumeFilename": resume_filename,
+                },
+            },
+        )
+        resp.raise_for_status()
+        data = resp.json()
+
+    final_status = str(data.get("finalStatus") or "filled_preview")
+    return {
+        "url": plan["url"],
+        "platform": plan["platform"],
+        "fields": plan["fields"],
+        "steps": data.get("steps") or plan["steps"],
+        "status": final_status,
+        "executed": True,
+        "message": (
+            "Application submitted via Browserless cloud browser."
+            if final_status == "submitted"
+            else "Form fields filled in Browserless cloud preview. Review screenshot and click Submit when ready."
+        ),
+        "screenshot_b64": data.get("screenshotB64"),
+    }
+
+
 async def execute_playwright_auto_apply(
     url: str,
     user: User,
@@ -292,16 +492,23 @@ async def execute_playwright_auto_apply(
     custom_resume_filename: str | None = None,
 ) -> dict[str, Any]:
     """
-    Execute step-by-step form filling with Playwright (via Browserless v2 / CDP or local Chromium).
-    Returns a transparent status ('filled_preview', 'submitted', 'cloud_browser_token_required',
-    or 'playwright_worker_required') without ever fabricating form submission.
+    Execute step-by-step form filling with Playwright (via Browserless v2 CDP/Playwright,
+    Browserless HTTPS /function fallback on serverless, or local Chromium).
     """
     plan = await inspect_application_form(
         url, user, profile, skills, custom_answers=custom_answers
     )
     ws_endpoint = resolve_playwright_ws_endpoint(user_browserless_secret)
+    fn_url = resolve_browserless_function_url(user_browserless_secret)
 
-    if os.getenv("VERCEL") and not ws_endpoint:
+    active_resume_b64 = custom_resume_b64 or (profile.resume_file_b64 if profile else None)
+    active_resume_name = (
+        custom_resume_filename
+        or (profile.resume_filename if profile else None)
+        or "resume.pdf"
+    )
+
+    if os.getenv("VERCEL") and not ws_endpoint and not fn_url:
         return {
             **plan,
             "status": "cloud_browser_token_required",
@@ -317,6 +524,24 @@ async def execute_playwright_auto_apply(
     try:
         from playwright.async_api import async_playwright  # type: ignore
     except ImportError:
+        if fn_url:
+            try:
+                return await _execute_via_browserless_function(
+                    fn_url,
+                    plan,
+                    submit=submit,
+                    resume_b64=active_resume_b64,
+                    resume_filename=active_resume_name,
+                )
+            except Exception as fn_exc:
+                logger.warning(f"Browserless /function fallback failed for {plan['url']}: {fn_exc}")
+                return {
+                    **plan,
+                    "status": "playwright_error",
+                    "executed": False,
+                    "message": f"Browserless cloud error: {fn_exc}",
+                    "screenshot_b64": None,
+                }
         return {
             **plan,
             "status": "playwright_worker_required",
@@ -333,12 +558,6 @@ async def execute_playwright_auto_apply(
     temp_resume_path: str | None = None
 
     try:
-        active_resume_b64 = custom_resume_b64 or (profile.resume_file_b64 if profile else None)
-        active_resume_name = (
-            custom_resume_filename
-            or (profile.resume_filename if profile else None)
-            or "resume.pdf"
-        )
         if active_resume_b64:
             suffix = Path(active_resume_name).suffix or ".pdf"
             with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
@@ -346,106 +565,117 @@ async def execute_playwright_auto_apply(
                 temp_resume_path = tmp.name
 
         async with async_playwright() as p:
-            if ws_endpoint:
-                browser = await p.chromium.connect_over_cdp(ws_endpoint)
-                context = (
-                    browser.contexts[0]
-                    if browser.contexts
-                    else await browser.new_context(viewport={"width": 1280, "height": 900})
+            browser = None
+            try:
+                if ws_endpoint:
+                    parsed_ws = urlparse(ws_endpoint)
+                    if "/playwright" in (parsed_ws.path or "").lower():
+                        browser = await p.chromium.connect(ws_endpoint, timeout=30000)
+                    else:
+                        browser = await p.chromium.connect_over_cdp(ws_endpoint, timeout=30000)
+                    context = (
+                        browser.contexts[0]
+                        if browser.contexts
+                        else await browser.new_context(viewport={"width": 1280, "height": 900})
+                    )
+                else:
+                    browser = await p.chromium.launch(headless=True)
+                    context = await browser.new_context(viewport={"width": 1280, "height": 900})
+
+                page = await context.new_page()
+                await page.goto(plan["url"], wait_until="domcontentloaded", timeout=35000)
+                await page.wait_for_timeout(1000)
+                executed_steps.append(
+                    {"step": 1, "action": "navigate", "detail": plan["url"], "status": "done"}
                 )
-            else:
-                browser = await p.chromium.launch(headless=True)
-                context = await browser.new_context(viewport={"width": 1280, "height": 900})
-            page = await context.new_page()
 
-            await page.goto(plan["url"], wait_until="domcontentloaded", timeout=35000)
-            await page.wait_for_timeout(1200)
-            executed_steps.append(
-                {"step": 1, "action": "navigate", "detail": plan["url"], "status": "done"}
-            )
-
-            for idx, field in enumerate(plan["fields"], start=2):
-                val = str(field.get("value") or "")
-                try:
-                    locator = await _find_field_locator(page, field)
-                    if locator is None:
+                for idx, field in enumerate(plan["fields"], start=2):
+                    val = str(field.get("value") or "")
+                    try:
+                        locator = await _find_field_locator(page, field)
+                        if locator is None:
+                            executed_steps.append(
+                                {**field, "step": idx, "action": "fill_field", "status": "skipped_not_found"}
+                            )
+                            continue
+                        if field["type"] == "file":
+                            if temp_resume_path:
+                                await locator.set_input_files(temp_resume_path)
+                                executed_steps.append(
+                                    {
+                                        **field,
+                                        "step": idx,
+                                        "action": "upload_resume",
+                                        "value": active_resume_name,
+                                        "status": "done",
+                                    }
+                                )
+                            else:
+                                executed_steps.append(
+                                    {**field, "step": idx, "action": "upload_resume", "status": "skipped_no_file"}
+                                )
+                        elif val:
+                            tag_name = (await locator.evaluate("el => el.tagName.toLowerCase()")) or ""
+                            if tag_name == "select":
+                                try:
+                                    await locator.select_option(label=val)
+                                except Exception:
+                                    await locator.select_option(val)
+                            else:
+                                await locator.fill(val)
+                            executed_steps.append(
+                                {**field, "step": idx, "action": "fill_field", "status": "done"}
+                            )
+                        else:
+                            executed_steps.append(
+                                {**field, "step": idx, "action": "fill_field", "status": "skipped_empty"}
+                            )
+                    except Exception as step_exc:
                         executed_steps.append(
-                            {**field, "step": idx, "action": "fill_field", "status": "skipped_not_found"}
+                            {
+                                **field,
+                                "step": idx,
+                                "action": "fill_field",
+                                "status": "failed",
+                                "error": str(step_exc),
+                            }
                         )
-                        continue
-                    if field["type"] == "file":
-                        if temp_resume_path:
-                            await locator.set_input_files(temp_resume_path)
-                            executed_steps.append(
-                                {
-                                    **field,
-                                    "step": idx,
-                                    "action": "upload_resume",
-                                    "value": active_resume_name,
-                                    "status": "done",
-                                }
-                            )
-                        else:
-                            executed_steps.append(
-                                {**field, "step": idx, "action": "upload_resume", "status": "skipped_no_file"}
-                            )
-                    elif val:
-                        tag_name = (await locator.evaluate("el => el.tagName.toLowerCase()")) or ""
-                        if tag_name == "select":
-                            try:
-                                await locator.select_option(label=val)
-                            except Exception:
-                                await locator.select_option(val)
-                        else:
-                            await locator.fill(val)
+
+                final_status = "filled_preview"
+                if submit:
+                    submit_btn = page.locator(
+                        'button[type="submit"], input[type="submit"], button:has-text("Submit"), button:has-text("Apply")'
+                    ).first
+                    if await submit_btn.count() > 0:
+                        await submit_btn.click()
+                        await page.wait_for_timeout(2500)
+                        final_status = "submitted"
                         executed_steps.append(
-                            {**field, "step": idx, "action": "fill_field", "status": "done"}
+                            {
+                                "step": len(executed_steps) + 1,
+                                "action": "submit",
+                                "detail": f"Submitted form at {page.url}",
+                                "status": "done",
+                            }
                         )
                     else:
                         executed_steps.append(
-                            {**field, "step": idx, "action": "fill_field", "status": "skipped_empty"}
+                            {
+                                "step": len(executed_steps) + 1,
+                                "action": "submit",
+                                "detail": "Submit button not found automatically",
+                                "status": "needs_manual_submit",
+                            }
                         )
-                except Exception as step_exc:
-                    executed_steps.append(
-                        {
-                            **field,
-                            "step": idx,
-                            "action": "fill_field",
-                            "status": "failed",
-                            "error": str(step_exc),
-                        }
-                    )
 
-            final_status = "filled_preview"
-            if submit:
-                submit_btn = page.locator(
-                    'button[type="submit"], input[type="submit"], button:has-text("Submit"), button:has-text("Apply")'
-                ).first
-                if await submit_btn.count() > 0:
-                    await submit_btn.click()
-                    await page.wait_for_timeout(2500)
-                    final_status = "submitted"
-                    executed_steps.append(
-                        {
-                            "step": len(executed_steps) + 1,
-                            "action": "submit",
-                            "detail": f"Submitted form at {page.url}",
-                            "status": "done",
-                        }
-                    )
-                else:
-                    executed_steps.append(
-                        {
-                            "step": len(executed_steps) + 1,
-                            "action": "submit",
-                            "detail": "Submit button not found automatically",
-                            "status": "needs_manual_submit",
-                        }
-                    )
-
-            png_bytes = await page.screenshot(full_page=False)
-            screenshot_b64 = base64.b64encode(png_bytes).decode("ascii")
-            await browser.close()
+                png_bytes = await page.screenshot(full_page=False, animations="disabled")
+                screenshot_b64 = base64.b64encode(png_bytes).decode("ascii")
+            finally:
+                if browser is not None:
+                    try:
+                        await browser.close()
+                    except Exception:
+                        pass
 
         return {
             "url": plan["url"],
@@ -462,7 +692,26 @@ async def execute_playwright_auto_apply(
             "screenshot_b64": screenshot_b64,
         }
     except Exception as exc:
-        logger.warning(f"Playwright execution error for {plan['url']}: {exc}")
+        logger.warning(f"Playwright execution error for {plan['url']}, checking Browserless HTTP fallback: {exc}")
+        if fn_url and not executed_steps:
+            try:
+                return await _execute_via_browserless_function(
+                    fn_url,
+                    plan,
+                    submit=submit,
+                    resume_b64=active_resume_b64,
+                    resume_filename=active_resume_name,
+                )
+            except Exception as fn_exc:
+                logger.warning(f"Browserless /function fallback failed: {fn_exc}")
+                return {
+                    **plan,
+                    "steps": executed_steps or plan["steps"],
+                    "status": "playwright_error",
+                    "executed": False,
+                    "message": f"Playwright & Browserless error: {fn_exc}",
+                    "screenshot_b64": screenshot_b64,
+                }
         return {
             **plan,
             "steps": executed_steps or plan["steps"],

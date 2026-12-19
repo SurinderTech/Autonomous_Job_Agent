@@ -390,12 +390,45 @@ export interface OrchestrateApplyItem {
   steps: { stage: string; status: string; detail: string }[];
 }
 
+export interface PlaywrightDiagnostics {
+  ready: boolean;
+  mode: string;
+  source: string;
+  is_vercel: boolean;
+  playwright_installed: boolean;
+  browserless_configured: boolean;
+  message: string;
+}
+
+export interface AgentChatResponse {
+  reply: string;
+  actions_taken: { tool: string; status: string; detail: string }[];
+  cards: {
+    type: string;
+    job_id?: string;
+    title: string;
+    company: string;
+    score?: number;
+    url?: string;
+    email_status?: string;
+    form_status?: string;
+    recruiter_email?: string | null;
+    email_subject?: string;
+  }[];
+  suggested_links: { label: string; href: string }[];
+  playwright: PlaywrightDiagnostics;
+  resume_roles: string[];
+  timestamp: string;
+}
+
 export interface OrchestrateApplyResult {
   run_id: string;
   mode: string;
   status: string;
   summary: string;
   discovery_summary: string | null;
+  resume_roles_detected?: string[];
+  skipped_role_mismatch?: { title: string; company: string; reason: string }[];
   jobs_evaluated: number;
   emails_sent: number;
   forms_filled: number;

@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import re
 from typing import Any
 
 from sqlalchemy import select
@@ -25,6 +26,158 @@ from app.models.entities import (
     UserIntegration,
 )
 from app.notifications.email import send_job_application_email
+
+ROLE_GENERIC_WORDS = {
+    "a",
+    "an",
+    "and",
+    "associate",
+    "developer",
+    "engineer",
+    "for",
+    "i",
+    "ii",
+    "iii",
+    "in",
+    "intern",
+    "jr",
+    "junior",
+    "lead",
+    "manager",
+    "mid",
+    "of",
+    "on",
+    "or",
+    "principal",
+    "programmer",
+    "remote",
+    "senior",
+    "specialist",
+    "sr",
+    "staff",
+    "the",
+    "to",
+    "trainee",
+    "with",
+}
+
+KNOWN_ROLE_PHRASES = (
+    "full stack",
+    "fullstack",
+    "full-stack",
+    "backend",
+    "back-end",
+    "frontend",
+    "front-end",
+    "software engineer",
+    "software developer",
+    "web developer",
+    "python developer",
+    "python engineer",
+    "fastapi",
+    "ai engineer",
+    "ml engineer",
+    "machine learning",
+    "deep learning",
+    "data scientist",
+    "data engineer",
+    "data analyst",
+    "business analyst",
+    "devops",
+    "site reliability",
+    "sre",
+    "cloud engineer",
+    "platform engineer",
+    "security engineer",
+    "cybersecurity",
+    "mobile developer",
+    "android",
+    "ios",
+    "react",
+    "next.js",
+    "node.js",
+    "java developer",
+    "golang",
+    "qa engineer",
+    "test engineer",
+    "automation engineer",
+    "product manager",
+    "project manager",
+    "ui/ux",
+    "ux designer",
+)
+
+
+def extract_resume_roles(
+    profile: CandidateProfile | None,
+    prefs: JobPreference | None = None,
+) -> list[str]:
+    """Extract normalized target roles listed in the user's resume, headline, and experience history."""
+    roles: list[str] = []
+    seen: set[str] = set()
+
+    def _add(val: str | None) -> None:
+        cleaned = re.sub(r"\s+", " ", (val or "").strip())
+        if len(cleaned) >= 2 and cleaned.lower() not in seen:
+            seen.add(cleaned.lower())
+            roles.append(cleaned)
+
+    if profile is not None:
+        if profile.headline:
+            for part in re.split(r"[|/,&•\-]+", profile.headline):
+                _add(part)
+        if isinstance(profile.experience_history, list):
+            for entry in profile.experience_history:
+                if isinstance(entry, dict):
+                    _add(str(entry.get("role") or entry.get("title") or ""))
+        if profile.resume_text:
+            top_text = "\n".join(profile.resume_text.splitlines()[:45]).lower()
+            for phrase in KNOWN_ROLE_PHRASES:
+                if phrase in top_text:
+                    _add(phrase)
+
+    if prefs is not None and isinstance(prefs.target_roles, list):
+        for role in prefs.target_roles:
+            _add(str(role))
+
+    return roles
+
+
+def job_matches_resume_roles(job: Job, resume_roles: list[str]) -> tuple[bool, str]:
+    """Verify whether a job title aligns with at least one role listed on the candidate's resume."""
+    if not resume_roles:
+        return (
+            False,
+            "No roles detected on your resume or headline yet. Upload your resume or set your headline first.",
+        )
+
+    title_lower = (job.title or "").lower()
+    normalized_title = title_lower.replace("-", " ")
+    title_words = set(re.findall(r"[a-z0-9\+\.#]+", normalized_title))
+
+    for role in resume_roles:
+        r_low = role.lower().replace("-", " ").strip()
+        if not r_low:
+            continue
+        if r_low in normalized_title:
+            return True, f"Matches resume role '{role}'"
+        role_tokens = [
+            tok
+            for tok in re.findall(r"[a-z0-9\+\.#]+", r_low)
+            if tok not in ROLE_GENERIC_WORDS and len(tok) >= 2
+        ]
+        if role_tokens and any(tok in title_words for tok in role_tokens):
+            matched_tok = next(tok for tok in role_tokens if tok in title_words)
+            return True, f"Matches resume role focus '{matched_tok}' from '{role}'"
+        if r_low in {"software engineer", "software developer"} and any(
+            kw in normalized_title for kw in ("software engineer", "software developer", "swe")
+        ):
+            return True, f"Matches resume role '{role}'"
+
+    return (
+        False,
+        f"Title '{job.title}' does not align with resume roles ({', '.join(resume_roles[:4])})",
+    )
 
 
 async def _upsert_applied_tracking(
@@ -67,10 +220,11 @@ async def run_orchestrated_auto_applier(
     enable_form_apply: bool = True,
     dry_run: bool = True,
     submit_forms: bool = False,
+    restrict_to_resume_roles: bool = True,
 ) -> dict[str, Any]:
     """
-    Coordinate end-to-end live job discovery, HR email outreach, resume tailoring,
-    and career-page Playwright form filling/submission for top unapplied matches.
+    Coordinate end-to-end live job discovery, resume-role filtering (>70%), HR email
+    outreach, resume tailoring, and career-page Playwright form filling/submission.
     """
     discovery_summary: str | None = None
     if run_discovery:
@@ -90,6 +244,7 @@ async def run_orchestrated_auto_applier(
         (await db.scalars(select(CandidateSkill).where(CandidateSkill.user_id == user.id))).all()
     )
     prefs = await db.scalar(select(JobPreference).where(JobPreference.user_id == user.id))
+    resume_roles = extract_resume_roles(profile, prefs)
 
     user_browserless_secret: str | None = None
     browser_row = await db.scalar(
@@ -126,33 +281,54 @@ async def run_orchestrated_auto_applier(
                 JobMatch.overall_score >= min_match_score,
             )
             .order_by(JobMatch.overall_score.desc())
-            .limit(max_applications * 3)
+            .limit(max_applications * 6)
         )
     ).all()
 
-    candidates: list[tuple[Job, float]] = [
-        (job, float(match.overall_score))
-        for match, job in matched_rows
-        if job.id not in applied_job_ids
-    ][:max_applications]
+    candidates: list[tuple[Job, float, str]] = []
+    skipped_role_mismatch: list[dict[str, str]] = []
 
-    # Fallback: score recent active jobs on-the-fly if user has zero pre-scored matches above threshold
+    for match, job in matched_rows:
+        if job.id in applied_job_ids:
+            continue
+        if restrict_to_resume_roles:
+            role_ok, role_reason = job_matches_resume_roles(job, resume_roles)
+            if not role_ok:
+                skipped_role_mismatch.append(
+                    {"title": job.title, "company": job.company, "reason": role_reason}
+                )
+                continue
+        else:
+            role_reason = "Role restriction disabled"
+        candidates.append((job, float(match.overall_score), role_reason))
+        if len(candidates) >= max_applications:
+            break
+
+    # Fallback: score recent active jobs on-the-fly if pre-scored matches yielded zero candidates
     if not candidates:
         recent_active = (
             await db.scalars(
                 select(Job)
                 .where(Job.is_active.is_(True))
                 .order_by(Job.discovered_at.desc())
-                .limit(15)
+                .limit(25)
             )
         ).all()
-        scored_fallback: list[tuple[Job, float]] = []
+        scored_fallback: list[tuple[Job, float, str]] = []
         for job in recent_active:
             if job.id in applied_job_ids:
                 continue
+            role_reason = "Role restriction disabled"
+            if restrict_to_resume_roles:
+                role_ok, role_reason = job_matches_resume_roles(job, resume_roles)
+                if not role_ok:
+                    skipped_role_mismatch.append(
+                        {"title": job.title, "company": job.company, "reason": role_reason}
+                    )
+                    continue
             eval_res = await evaluate_job_match(job, profile, skills, prefs, allow_llm=False)
             if eval_res.overall_score >= min_match_score:
-                scored_fallback.append((job, float(eval_res.overall_score)))
+                scored_fallback.append((job, float(eval_res.overall_score), role_reason))
         scored_fallback.sort(key=lambda pair: pair[1], reverse=True)
         candidates = scored_fallback[:max_applications]
 
@@ -161,9 +337,13 @@ async def run_orchestrated_auto_applier(
     forms_submitted = 0
     item_reports: list[dict[str, Any]] = []
 
-    for job, score in candidates:
+    for job, score, role_reason in candidates:
         steps: list[dict[str, Any]] = [
-            {"stage": "match", "status": "done", "detail": f"{round(score)}% match score"}
+            {
+                "stage": "match",
+                "status": "done",
+                "detail": f"{round(score)}% match · {role_reason}",
+            }
         ]
         scraped_desc = job.description or ""
         recruiter_emails: list[str] = []
@@ -319,7 +499,9 @@ async def run_orchestrated_auto_applier(
                 steps.append(
                     {
                         "stage": "career_form",
-                        "status": "done" if auto_res.get("executed") else "planned",
+                        "status": "done"
+                        if auto_res.get("executed")
+                        else ("failed" if form_status in {"playwright_error", "cloud_browser_token_required"} else "planned"),
                         "detail": form_message[:200],
                     }
                 )
@@ -330,6 +512,7 @@ async def run_orchestrated_auto_applier(
                 "title": job.title,
                 "company": job.company,
                 "match_score": round(score, 1),
+                "role_match_reason": role_reason,
                 "apply_url": apply_target,
                 "recipient_email": recipient_email,
                 "email_subject": email_subject,
@@ -344,9 +527,10 @@ async def run_orchestrated_auto_applier(
 
     mode = "dry_run" if dry_run else ("live_submit" if submit_forms else "live_email_and_autofill")
     summary = (
-        f"Orchestrator evaluated {len(item_reports)} job(s) in {mode} mode: "
+        f"Orchestrator evaluated {len(item_reports)} job(s) >= {int(min_match_score)}% "
+        f"({'resume roles only' if restrict_to_resume_roles else 'all roles'}) in {mode} mode: "
         f"{emails_sent} HR email(s) sent, {forms_filled} form(s) auto-filled, "
-        f"{forms_submitted} submitted."
+        f"{forms_submitted} submitted, {len(skipped_role_mismatch)} off-role skipped."
     )
     log = AgentActionLog(
         user_id=user.id,
@@ -357,9 +541,12 @@ async def run_orchestrated_auto_applier(
         payload={
             "mode": mode,
             "min_match_score": min_match_score,
+            "restrict_to_resume_roles": restrict_to_resume_roles,
+            "resume_roles_detected": resume_roles[:8],
             "emails_sent": emails_sent,
             "forms_filled": forms_filled,
             "forms_submitted": forms_submitted,
+            "skipped_role_mismatch_count": len(skipped_role_mismatch),
         },
     )
     db.add(log)
@@ -372,6 +559,8 @@ async def run_orchestrated_auto_applier(
         "status": "completed",
         "summary": summary,
         "discovery_summary": discovery_summary,
+        "resume_roles_detected": resume_roles[:8],
+        "skipped_role_mismatch": skipped_role_mismatch[:10],
         "jobs_evaluated": len(item_reports),
         "emails_sent": emails_sent,
         "forms_filled": forms_filled,

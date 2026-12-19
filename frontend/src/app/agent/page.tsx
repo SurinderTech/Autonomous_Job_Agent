@@ -28,6 +28,7 @@ import {
   AutoApplyResult,
   InspectUrlResult,
   OrchestrateApplyResult,
+  PlaywrightDiagnostics,
   TailoredResumeResult,
 } from "@/lib/api";
 import { Badge, Button, Card, Input, Textarea } from "@/components/ui";
@@ -85,7 +86,13 @@ function AgentStudioContent() {
   const [enableEmailApply, setEnableEmailApply] = useState(true);
   const [enableFormApply, setEnableFormApply] = useState(true);
   const [submitForms, setSubmitForms] = useState(false);
+  const [restrictToResumeRoles, setRestrictToResumeRoles] = useState(true);
   const [orchestrateResult, setOrchestrateResult] = useState<OrchestrateApplyResult | null>(null);
+
+  const { data: playwrightStatus } = useQuery({
+    queryKey: ["playwright-status"],
+    queryFn: () => apiFetch<PlaywrightDiagnostics>("/agent/playwright-status"),
+  });
 
   // Candidate identity & master resume state right inside Agent Studio
   const { data: profile } = useQuery({
@@ -272,6 +279,7 @@ function AgentStudioContent() {
           enable_form_apply: enableFormApply,
           dry_run: dryRun,
           submit_forms: !dryRun && submitForms,
+          restrict_to_resume_roles: restrictToResumeRoles,
         }),
       }),
     onSuccess: (res) => {
@@ -965,10 +973,31 @@ function AgentStudioContent() {
                 <Sparkles className="h-4 w-4 text-violet-400" />
                 Orchestrated Auto Job Applier Pipeline
               </div>
-              <Badge className="border-violet-500/30 bg-violet-500/10 text-violet-300">
-                Match → Tailor DOCX → HR Email + Career Form
-              </Badge>
+              <div className="flex flex-wrap items-center gap-2">
+                {playwrightStatus && (
+                  <Badge
+                    className={
+                      playwrightStatus.ready
+                        ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                        : "border-amber-500/30 bg-amber-500/10 text-amber-300"
+                    }
+                  >
+                    Playwright: {playwrightStatus.ready ? playwrightStatus.mode : "Needs Browserless Key"}
+                  </Badge>
+                )}
+                <Badge className="border-violet-500/30 bg-violet-500/10 text-violet-300">
+                  Match → Tailor DOCX → HR Email + Career Form
+                </Badge>
+              </div>
             </div>
+            {playwrightStatus && !playwrightStatus.ready && (
+              <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-amber-200">
+                {playwrightStatus.message}{" "}
+                <Link href="/settings" className="underline text-white">
+                  Configure in Settings &amp; Keys →
+                </Link>
+              </div>
+            )}
             <p className="text-xs text-slate-400">
               Coordinates live job discovery, per-JD resume tailoring, HR email outreach via Brevo,
               and career page auto-fill via Playwright across your top unapplied matches.
@@ -1034,6 +1063,14 @@ function AgentStudioContent() {
                 />
                 Fill career page form (Playwright)
               </label>
+              <label className="flex items-center gap-2 text-emerald-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={restrictToResumeRoles}
+                  onChange={(e) => setRestrictToResumeRoles(e.target.checked)}
+                />
+                Only apply to roles listed on my resume (&ge;70% match)
+              </label>
               <label className="flex items-center gap-2 text-amber-300 cursor-pointer">
                 <input
                   type="checkbox"
@@ -1079,6 +1116,25 @@ function AgentStudioContent() {
                   {orchestrateResult.discovery_summary}
                 </div>
               )}
+              {orchestrateResult.resume_roles_detected &&
+                orchestrateResult.resume_roles_detected.length > 0 && (
+                  <div className="text-xs text-slate-300">
+                    Resume roles enforced:{" "}
+                    <span className="font-semibold text-emerald-300">
+                      {orchestrateResult.resume_roles_detected.join(" · ")}
+                    </span>
+                  </div>
+                )}
+              {orchestrateResult.skipped_role_mismatch &&
+                orchestrateResult.skipped_role_mismatch.length > 0 && (
+                  <div className="rounded-lg border border-slate-800 bg-[#0b0f17] p-2.5 text-[11px] text-slate-400">
+                    Skipped off-resume roles ({orchestrateResult.skipped_role_mismatch.length}):{" "}
+                    {orchestrateResult.skipped_role_mismatch
+                      .slice(0, 4)
+                      .map((s) => `${s.title} @ ${s.company}`)
+                      .join(" · ")}
+                  </div>
+                )}
               {orchestrateResult.items.length === 0 ? (
                 <div className="rounded-lg border border-dashed border-slate-700 p-4 text-xs text-slate-400">
                   No unapplied active jobs matched ≥ {minMatchScore}%. Lower the threshold, enable
