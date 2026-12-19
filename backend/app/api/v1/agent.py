@@ -33,7 +33,10 @@ from app.models.entities import (
     User,
     UserIntegration,
 )
-from app.notifications.email import send_job_application_email
+from app.notifications.email import (
+    send_job_application_email,
+    send_playwright_submission_receipt,
+)
 from app.schemas.api import (
     AgentChatRequest,
     AgentStartRequest,
@@ -416,32 +419,60 @@ async def run_auto_apply(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
     job_id = None
+    receipt_sent = False
+    receipt_msg_id: str | None = None
     if result.get("status") == "submitted":
+        role_title = "Auto-Applied Role"
+        company_name = result.get("platform", "career_page").title()
         job_id = await _record_applied_job(
             db,
             current_user,
-            title="Auto-Applied Role",
-            company=result.get("platform", "career_page").title(),
+            title=role_title,
+            company=company_name,
             apply_url=result["url"],
             notes="Submitted via Playwright Auto-Apply",
         )
+        receipt = await send_playwright_submission_receipt(
+            current_user.email,
+            job_title=role_title,
+            company=company_name,
+            apply_url=result["url"],
+            platform=str(result.get("platform") or "generic"),
+            resume_filename=payload.custom_resume_filename or profile.resume_filename,
+            steps=result.get("steps"),
+        )
+        receipt_sent = receipt.success
+        receipt_msg_id = receipt.provider_message_id
 
     log = AgentActionLog(
         user_id=current_user.id,
         action_type="auto_apply",
         target_url=result["url"],
         company=result.get("platform"),
+        recipient_email=current_user.email if receipt_sent else None,
         status=result["status"],
         summary=result.get("message", ""),
         steps=result.get("steps", []),
-        payload={"job_id": job_id, "fields": result.get("fields", []), "executed": result.get("executed", False)},
+        payload={
+            "job_id": job_id,
+            "fields": result.get("fields", []),
+            "executed": result.get("executed", False),
+            "receipt_sent": receipt_sent,
+            "provider_message_id": receipt_msg_id,
+        },
         screenshot_b64=result.get("screenshot_b64"),
     )
     db.add(log)
     await db.commit()
     await db.refresh(log)
 
-    return {**result, "action_id": log.id, "job_id": job_id}
+    return {
+        **result,
+        "action_id": log.id,
+        "job_id": job_id,
+        "receipt_email_sent": receipt_sent,
+        "receipt_message_id": receipt_msg_id,
+    }
 
 
 @router.get("/history")

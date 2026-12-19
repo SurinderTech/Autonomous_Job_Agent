@@ -209,7 +209,7 @@ async def list_tracked_applications(
                         detail = str(st.get("detail") or "")
                         if detail:
                             provider_msg_id = detail
-            bcc_copy = bool(payload.get("bcc_copy"))
+            bcc_copy = bool(payload.get("bcc_copy") or payload.get("receipt_sent"))
 
         out.append(
             ApplicationRecordResponse(

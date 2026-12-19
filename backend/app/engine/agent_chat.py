@@ -29,7 +29,10 @@ from app.models.entities import (
     User,
     UserIntegration,
 )
-from app.notifications.email import send_job_application_email
+from app.notifications.email import (
+    send_job_application_email,
+    send_playwright_submission_receipt,
+)
 from app.sources.registry import ADAPTER_REGISTRY, get_source_adapter
 from app.sources.seed import seed_default_sources
 
@@ -166,6 +169,22 @@ async def execute_universal_agent_chat(
                     "status": "done" if pw_res.get("executed") else "failed",
                     "detail": pw_res.get("message", pw_res.get("status", "")),
                 })
+                if pw_res.get("status") == "submitted":
+                    receipt = await send_playwright_submission_receipt(
+                        user.email,
+                        job_title=scraped["title"],
+                        company=scraped["company"],
+                        apply_url=scraped.get("apply_url") or target_url,
+                        platform=str(pw_res.get("platform") or "generic"),
+                        resume_filename=(tailored["tailored_filename"] if tailored else profile.resume_filename),
+                        steps=pw_res.get("steps"),
+                    )
+                    if receipt.success:
+                        actions_taken.append({
+                            "tool": "submission_receipt_email",
+                            "status": "done",
+                            "detail": f"Confirmation sent to {user.email}",
+                        })
                 reply_lines.append(f"Playwright status: **{pw_res['status']}** — {pw_res['message']}")
 
             if not wants_send and not wants_auto:

@@ -747,3 +747,70 @@ async def test_email_apply_sends_gmail_bcc_and_applications_endpoint(
     assert items[0]["recipient_email"] == "hr@verifycorp.com"
     assert items[0]["provider_message_id"] == "<msg-brevo-999@brevo.test>"
     assert items[0]["bcc_copy"] is True
+
+
+@pytest.mark.asyncio
+async def test_playwright_submission_sends_gmail_receipt_and_tracks_proof(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+):
+    import json
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("BREVO_API_KEY", "xkeysib-test-key")
+    monkeypatch.setenv("BREVO_SENDER_EMAIL", "alerts@autonomous-job-agent.ai")
+    monkeypatch.setenv("BROWSERLESS_API_KEY", "test_browserless_token_123")
+    get_settings.cache_clear()
+
+    reg = await client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "pw_receipt_user@gmail.com",
+            "password": "StrongPassword123",
+            "full_name": "PW Receipt",
+        },
+    )
+    assert reg.status_code == 201
+    headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+
+    brevo_payloads: list[dict] = []
+
+    def _capture_brevo(request):
+        brevo_payloads.append(json.loads(request.content.decode("utf-8")))
+        return Response(201, json={"messageId": "<msg-pw-receipt-777@brevo.test>"})
+
+    with respx.mock(assert_all_called=True) as mock:
+        mock.get("https://boards.greenhouse.io/acme/jobs/42").mock(
+            return_value=Response(200, text="<html><body><form><input name='email' type='email'/><button type='submit'>Apply</button></form></body></html>")
+        )
+        mock.post("https://production-sfo.browserless.io/function").mock(
+            return_value=Response(
+                200,
+                json={
+                    "finalStatus": "submitted",
+                    "steps": [{"step": 1, "action": "submit", "status": "done"}],
+                    "screenshotB64": "ZmFrZV9wbmc=",
+                },
+            )
+        )
+        mock.post("https://api.brevo.com/v3/smtp/email").mock(side_effect=_capture_brevo)
+
+        res = await client.post(
+            "/api/v1/agent/auto-apply",
+            headers=headers,
+            json={"url": "https://boards.greenhouse.io/acme/jobs/42", "submit": True},
+        )
+        assert res.status_code == 200
+        data = res.json()
+        assert data["status"] == "submitted"
+        assert data["receipt_email_sent"] is True
+        assert data["receipt_message_id"] == "<msg-pw-receipt-777@brevo.test>"
+        assert brevo_payloads[0]["to"] == [{"email": "pw_receipt_user@gmail.com"}]
+        assert "[Application Submitted]" in brevo_payloads[0]["subject"]
+
+    apps = await client.get("/api/v1/jobs/applications?status_filter=applied_only", headers=headers)
+    assert apps.status_code == 200
+    items = apps.json()
+    assert len(items) == 1
+    assert items[0]["method"] == "auto_apply"
+    assert items[0]["provider_message_id"] == "<msg-pw-receipt-777@brevo.test>"
+    assert items[0]["bcc_copy"] is True

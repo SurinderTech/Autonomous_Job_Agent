@@ -199,3 +199,43 @@ async def send_job_application_email(
         bcc_emails=bcc_list,
         client=client,
     )
+
+
+async def send_playwright_submission_receipt(
+    recipient_email: str,
+    *,
+    job_title: str,
+    company: str,
+    apply_url: str,
+    platform: str,
+    resume_filename: str | None = None,
+    steps: list[dict[str, object]] | None = None,
+    client: httpx.AsyncClient | None = None,
+) -> DeliveryResult:
+    """Email the user an official confirmation receipt whenever Playwright submits a career form."""
+    subject = f"[Application Submitted] {job_title} at {company} ({platform})"
+    done_count = sum(1 for s in (steps or []) if s.get("status") == "done")
+    total_steps = len(steps or [])
+    resume_note = html.escape(resume_filename) if resume_filename else "Profile / text fields only"
+    html_content = (
+        "<div style='font-family:Inter,Arial,sans-serif;max-width:600px;margin:0 auto;padding:24px;color:#0f172a'>"
+        "<h2 style='margin:0 0 12px;color:#059669'>Application Submitted via Playwright</h2>"
+        f"<p style='font-size:14px;line-height:1.6'>Your autonomous agent submitted an application for "
+        f"<strong>{html.escape(job_title)}</strong> at <strong>{html.escape(company)}</strong>.</p>"
+        "<div style='margin:16px 0;padding:14px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;font-size:13px;line-height:1.7'>"
+        f"<strong>ATS Platform:</strong> {html.escape(platform)}<br>"
+        f"<strong>Resume Uploaded:</strong> {resume_note}<br>"
+        f"<strong>Automation Steps Completed:</strong> {done_count} / {total_steps}<br>"
+        f"<strong>Target URL:</strong> <a href=\"{html.escape(apply_url)}\">{html.escape(apply_url)}</a>"
+        "</div>"
+        "<p style='font-size:12px;color:#64748b'>You can review full step telemetry and post-submit screenshots inside Agent Studio &rarr; Run History and Applications.</p>"
+        "</div>"
+    )
+    preview = f"Playwright submission receipt -> {recipient_email} ({job_title} @ {company})"
+    return await _send_brevo_email(
+        recipient_email,
+        subject,
+        html_content,
+        preview,
+        client=client,
+    )

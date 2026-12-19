@@ -25,7 +25,10 @@ from app.models.entities import (
     User,
     UserIntegration,
 )
-from app.notifications.email import send_job_application_email
+from app.notifications.email import (
+    send_job_application_email,
+    send_playwright_submission_receipt,
+)
 
 ROLE_GENERIC_WORDS = {
     "a",
@@ -495,6 +498,35 @@ async def run_orchestrated_auto_applier(
                         user.id,
                         job.id,
                         f"Orchestrated Playwright Auto-Apply ({form_platform})",
+                    )
+                    receipt = await send_playwright_submission_receipt(
+                        user.email,
+                        job_title=job.title,
+                        company=job.company,
+                        apply_url=apply_target,
+                        platform=form_platform,
+                        resume_filename=tailored_name,
+                        steps=auto_res.get("steps"),
+                    )
+                    db.add(
+                        AgentActionLog(
+                            user_id=user.id,
+                            action_type="auto_apply",
+                            target_url=apply_target,
+                            job_title=job.title,
+                            company=job.company,
+                            recipient_email=user.email if receipt.success else None,
+                            status="submitted",
+                            summary=f"Orchestrated Playwright form submitted for {job.title} @ {job.company}",
+                            steps=auto_res.get("steps") or [],
+                            payload={
+                                "job_id": job.id,
+                                "executed": True,
+                                "receipt_sent": receipt.success,
+                                "provider_message_id": receipt.provider_message_id,
+                            },
+                            screenshot_b64=auto_res.get("screenshot_b64"),
+                        )
                     )
                 steps.append(
                     {
