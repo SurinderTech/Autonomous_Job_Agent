@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 import re
 from typing import Any
 
+from rapidfuzz import fuzz
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,11 +15,16 @@ from app.engine.direct_agent import (
     run_autonomous_discovery,
     scrape_job_posting_from_url,
 )
-from app.engine.orchestrator import extract_resume_roles, run_orchestrated_auto_applier
+from app.engine.orchestrator import (
+    _upsert_applied_tracking,
+    extract_resume_roles,
+    run_orchestrated_auto_applier,
+)
 from app.engine.pipeline import run_source_crawl
 from app.engine.resume_tailor import tailor_resume_to_jd
 from app.models.entities import (
     AgentActionLog,
+    ApplicationTracking,
     CandidateProfile,
     CandidateSkill,
     Job,
@@ -82,6 +88,45 @@ def _extract_keywords_from_prompt(text: str, fallback: list[str]) -> list[str]:
         if parts:
             return parts[:5]
     return fallback[:4] if fallback else ["Python", "Software Engineer"]
+
+
+def _clean_job_query_text(text: str) -> str:
+    cleaned = re.sub(r"\b\d{1,3}\s*%\s*(?:match)?\b", " ", text, flags=re.I)
+    cleaned = re.sub(
+        r"\b(apply\s+for\s+this|apply\s+to\s+this|apply\s+this|apply\s+now|apply\s+for|apply\s+to|apply|submit|please|can\s+you|mail|email\s+hr)\b",
+        " ",
+        cleaned,
+        flags=re.I,
+    )
+    return re.sub(r"\s+", " ", cleaned).strip(" ,.-:")
+
+
+async def _find_matching_active_job(db: AsyncSession, text: str) -> Job | None:
+    query = _clean_job_query_text(text)
+    if len(query) < 4:
+        return None
+    q_low = query.lower()
+    q_tokens = [tok for tok in re.findall(r"[a-z0-9\+\.#]+", q_low) if len(tok) >= 2]
+    jobs = (
+        await db.scalars(
+            select(Job).where(Job.is_active.is_(True)).order_by(Job.discovered_at.desc()).limit(300)
+        )
+    ).all()
+    best_job: Job | None = None
+    best_score = 0.0
+    for job in jobs:
+        haystack = f"{job.title} {job.company} {job.primary_source}".lower()
+        title_low = job.title.lower()
+        token_hits = sum(1 for tok in q_tokens if tok in haystack)
+        ratio = fuzz.token_set_ratio(q_low, f"{job.title} {job.company}".lower())
+        if title_low in q_low:
+            ratio = max(ratio, 98.0)
+        if token_hits >= 2 or ratio >= 78.0:
+            score = ratio + token_hits * 4.0
+            if score > best_score:
+                best_score = score
+                best_job = job
+    return best_job if best_score >= 68.0 else None
 
 
 async def execute_universal_agent_chat(
@@ -206,7 +251,171 @@ async def execute_universal_agent_chat(
             actions_taken.append({"tool": "scrape_job_url", "status": "failed", "detail": str(exc)})
             reply_lines.append(f"Could not inspect `{target_url}`: {exc}")
 
-    # 2. Playwright / Diagnostic Check
+    # 2. Specific Named Job Application (e.g. "Software Engineer, Intern, Summer 2027 ... apply for this")
+    is_bulk_apply = any(
+        phrase in low
+        for phrase in (
+            "auto apply mode",
+            "auto-apply mode",
+            "above 70",
+            "over 70",
+            "matching jobs",
+            "all jobs",
+            "run pipeline",
+        )
+    )
+    wants_single_apply = any(
+        w in low for w in ("apply", "submit", "email hr", "send application")
+    ) and not is_bulk_apply
+    matched_job = await _find_matching_active_job(db, text) if wants_single_apply else None
+
+    if matched_job is not None:
+        dry_run = any(w in low for w in ("preview", "dry run", "dry-run", "simulate"))
+        submit_form = not dry_run
+        scraped_desc = matched_job.description or ""
+        recruiter_emails: list[str] = list(explicit_emails)
+        apply_target = matched_job.apply_url
+
+        try:
+            scraped = await scrape_job_posting_from_url(matched_job.apply_url)
+            if not recruiter_emails:
+                recruiter_emails = list(scraped.get("recruiter_emails") or [])
+            if scraped.get("description"):
+                scraped_desc = str(scraped["description"])
+            if scraped.get("apply_url"):
+                apply_target = str(scraped["apply_url"])
+            actions_taken.append({"tool": "scrape_job", "status": "done", "detail": f"{matched_job.title} @ {matched_job.company}"})
+        except Exception as exc:
+            actions_taken.append({"tool": "scrape_job", "status": "warning", "detail": str(exc)[:140]})
+
+        tailored = None
+        if (profile.resume_text or "").strip() or skills:
+            try:
+                tailored = await tailor_resume_to_jd(
+                    user,
+                    profile,
+                    skills,
+                    job_title=matched_job.title,
+                    company=matched_job.company,
+                    job_description=scraped_desc,
+                )
+                actions_taken.append({"tool": "tailor_resume", "status": "done", "detail": tailored["tailored_filename"]})
+            except Exception as exc:
+                actions_taken.append({"tool": "tailor_resume", "status": "warning", "detail": str(exc)[:120]})
+
+        resume_name = tailored["tailored_filename"] if tailored else profile.resume_filename
+        resume_b64 = tailored["tailored_file_b64"] if tailored else profile.resume_file_b64
+        reply_lines.append(f"Targeted **{matched_job.title}** at **{matched_job.company}** ({matched_job.primary_source}).")
+
+        email_status = "skipped"
+        recipient = recruiter_emails[0] if recruiter_emails else None
+        if recipient and not dry_run:
+            draft = await draft_application_email(
+                user,
+                profile,
+                skills,
+                job_title=matched_job.title,
+                company=matched_job.company,
+                job_description=scraped_desc,
+            )
+            email_res = await send_job_application_email(
+                recipient_email=recipient,
+                subject=draft["subject"],
+                body_text=draft["body"],
+                candidate_name=user.full_name or user.email,
+                candidate_email=user.email,
+                resume_filename=resume_name,
+                resume_file_b64=resume_b64,
+            )
+            email_status = "sent" if email_res.success else "failed"
+            actions_taken.append({
+                "tool": "send_hr_email",
+                "status": "done" if email_res.success else "failed",
+                "detail": f"To {recipient}" if email_res.success else (email_res.error or "Failed"),
+            })
+            if email_res.success:
+                await _upsert_applied_tracking(
+                    db, user.id, matched_job.id, f"Chat HR Email sent to {recipient}"
+                )
+                reply_lines.append(f"HR email sent to `{recipient}` (BCC receipt sent to `{user.email}`).")
+
+        pw_res = await execute_playwright_auto_apply(
+            apply_target,
+            user,
+            profile,
+            skills,
+            submit=submit_form,
+            user_browserless_secret=browser_secret,
+            custom_resume_b64=resume_b64,
+            custom_resume_filename=resume_name,
+        )
+        form_status = str(pw_res.get("status") or "planned")
+        actions_taken.append({
+            "tool": "playwright_auto_apply",
+            "status": "done" if pw_res.get("executed") else "failed",
+            "detail": pw_res.get("message", form_status),
+        })
+        receipt_sent = False
+        receipt_msg_id: str | None = None
+        if form_status == "submitted":
+            await _upsert_applied_tracking(
+                db, user.id, matched_job.id, f"Chat Playwright Auto-Apply ({pw_res.get('platform', 'generic')})"
+            )
+            receipt = await send_playwright_submission_receipt(
+                user.email,
+                job_title=matched_job.title,
+                company=matched_job.company,
+                apply_url=apply_target,
+                platform=str(pw_res.get("platform") or "generic"),
+                resume_filename=resume_name,
+                steps=pw_res.get("steps"),
+            )
+            receipt_sent = receipt.success
+            receipt_msg_id = receipt.provider_message_id
+            if receipt_sent:
+                actions_taken.append({
+                    "tool": "submission_receipt_email",
+                    "status": "done",
+                    "detail": f"Confirmation sent to {user.email}",
+                })
+
+        db.add(
+            AgentActionLog(
+                user_id=user.id,
+                action_type="auto_apply",
+                target_url=apply_target,
+                job_title=matched_job.title,
+                company=matched_job.company,
+                recipient_email=recipient or (user.email if receipt_sent else None),
+                status=form_status,
+                summary=f"Chat targeted apply for {matched_job.title} @ {matched_job.company}: {pw_res.get('message', '')}",
+                steps=pw_res.get("steps") or [],
+                payload={
+                    "job_id": matched_job.id,
+                    "executed": pw_res.get("executed", False),
+                    "receipt_sent": receipt_sent,
+                    "provider_message_id": receipt_msg_id,
+                },
+                screenshot_b64=pw_res.get("screenshot_b64"),
+            )
+        )
+        reply_lines.append(
+            f"Playwright form status: **{form_status}** — {pw_res.get('message', '')}"
+            + (f" Confirmation emailed to `{user.email}`." if receipt_sent else "")
+        )
+        cards.append({
+            "type": "application",
+            "job_id": matched_job.id,
+            "title": matched_job.title,
+            "company": matched_job.company,
+            "email_status": email_status,
+            "form_status": form_status,
+            "url": apply_target,
+        })
+        suggested_links.append({"label": "View Applied Proof", "href": "/applications"})
+        suggested_links.append({"label": "Open in Agent Studio", "href": f"/agent?tab=url&url={apply_target}"})
+
+    # 3. Playwright / Diagnostic Check
     elif any(w in low for w in ("playwright", "browser", "diagnose", "why auto apply", "not working")):
         settings = get_settings()
         actions_taken.append({"tool": "playwright_diagnostics", "status": "done" if pw_diag["ready"] else "warning", "detail": pw_diag["mode"]})
@@ -219,8 +428,8 @@ async def execute_universal_agent_chat(
             suggested_links.append({"label": "Add Browserless Key", "href": "/settings"})
         suggested_links.append({"label": "Open Auto-Applier", "href": "/agent?tab=orchestrate"})
 
-    # 3. Auto-Apply Mode (>=70% match & resume-listed roles only!)
-    elif auto_apply_mode or any(phrase in low for phrase in ("auto apply", "auto-apply", "start applying", "apply for jobs", "apply to jobs", "apply above", "run pipeline")):
+    # 4. Auto-Apply Mode (>=70% match & resume-listed roles only!)
+    elif auto_apply_mode or any(phrase in low for phrase in ("auto apply", "auto-apply", "start applying", "apply for jobs", "apply to jobs", "apply above", "apply now", "apply for this", "run pipeline")):
         threshold = max(70.0, _extract_threshold(text, 70.0))
         dry_run = any(w in low for w in ("preview", "dry run", "dry-run", "simulate"))
         run_disc = any(w in low for w in ("find", "discover", "live", "crawl", "fetch"))

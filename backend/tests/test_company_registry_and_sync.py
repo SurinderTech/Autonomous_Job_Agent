@@ -814,3 +814,98 @@ async def test_playwright_submission_sends_gmail_receipt_and_tracks_proof(
     assert items[0]["method"] == "auto_apply"
     assert items[0]["provider_message_id"] == "<msg-pw-receipt-777@brevo.test>"
     assert items[0]["bcc_copy"] is True
+
+
+@pytest.mark.asyncio
+async def test_universal_chat_named_job_apply_for_this(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+):
+    from app.core.config import get_settings
+
+    monkeypatch.setattr("app.engine.matcher._has_configured_llm_key", lambda: False)
+    monkeypatch.setenv("BREVO_API_KEY", "xkeysib-test-key")
+    monkeypatch.setenv("BROWSERLESS_API_KEY", "test_browserless_token_123")
+    get_settings.cache_clear()
+
+    reg = await client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "named_apply@gmail.com",
+            "password": "StrongPassword123",
+            "full_name": "Named Apply",
+        },
+    )
+    assert reg.status_code == 201
+    headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+
+    await client.put(
+        "/api/v1/profile",
+        headers=headers,
+        json={"headline": "AI Engineer", "summary": "Python, FastAPI, AI Systems"},
+    )
+
+    with respx.mock(assert_all_called=False) as mock:
+        mock.get("https://remotive.com/api/remote-jobs", params={"limit": "50"}).mock(
+            return_value=Response(200, json={"jobs": []})
+        )
+        mock.get("https://remoteok.com/api").mock(return_value=Response(200, json=[]))
+        mock.get("https://www.arbeitnow.com/api/job-board-api").mock(
+            return_value=Response(
+                200,
+                json={
+                    "data": [
+                        {
+                            "slug": "swe-intern-summer-2027",
+                            "title": "Software Engineer, Intern, Summer 2027",
+                            "company_name": "FutureTech",
+                            "location": "Remote",
+                            "remote": True,
+                            "tags": ["python"],
+                            "description": "<p>Software Engineering Internship</p>",
+                            "url": "https://www.arbeitnow.com/jobs/companies/futuretech/swe-intern-summer-2027",
+                        }
+                    ]
+                },
+            )
+        )
+        await client.post(
+            "/api/v1/agent/start",
+            headers=headers,
+            json={"keywords": ["Software Engineer"], "source_adapters": ["arbeitnow"]},
+        )
+
+        mock.get("https://www.arbeitnow.com/jobs/companies/futuretech/swe-intern-summer-2027").mock(
+            return_value=Response(
+                200,
+                text="<html><body><h1>Software Engineer, Intern, Summer 2027</h1><form><input name='email' type='email'/><button type='submit'>Apply</button></form></body></html>",
+            )
+        )
+        mock.post("https://production-sfo.browserless.io/function").mock(
+            return_value=Response(
+                200,
+                json={
+                    "finalStatus": "submitted",
+                    "steps": [{"step": 1, "action": "submit", "status": "done"}],
+                    "screenshotB64": "ZmFrZV9wbmc=",
+                },
+            )
+        )
+        mock.post("https://api.brevo.com/v3/smtp/email").mock(
+            return_value=Response(201, json={"messageId": "<msg-named-2027@brevo.test>"})
+        )
+
+        chat_res = await client.post(
+            "/api/v1/agent/chat",
+            headers=headers,
+            json={
+                "message": "Software Engineer, Intern, Summer 2027 82% match arbeitnow apply for this",
+                "auto_apply_mode": False,
+            },
+        )
+        assert chat_res.status_code == 200
+        body = chat_res.json()
+        tools = [a["tool"] for a in body["actions_taken"]]
+        assert "playwright_auto_apply" in tools
+        assert "submission_receipt_email" in tools
+        assert body["cards"][0]["title"] == "Software Engineer, Intern, Summer 2027"
+        assert body["cards"][0]["form_status"] == "submitted"
