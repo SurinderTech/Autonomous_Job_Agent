@@ -49,9 +49,9 @@ export default function JobDetailPage() {
   return (
     <div className="space-y-6">
       <Card className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-2">
+        <div className="min-w-0 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-bold text-white">{job.title}</h1>
+            <h1 className="text-xl sm:text-2xl font-bold text-white break-words">{job.title}</h1>
             {job.match_score !== null && (
               <Badge className={scoreBadgeColor(job.match_score)}>
                 {Math.round(job.match_score)}/100 Match
@@ -145,7 +145,7 @@ export default function JobDetailPage() {
 
         <Card className="lg:col-span-2">
           <h2 className="mb-3 text-sm font-semibold text-white">Sanitized Job Description</h2>
-          <div className="whitespace-pre-wrap text-sm leading-relaxed text-slate-300">
+          <div className="whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-300">
             {job.description || "No full description provided by source."}
           </div>
         </Card>

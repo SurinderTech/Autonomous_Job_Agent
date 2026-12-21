@@ -166,9 +166,9 @@ export function ScrollWalkthrough() {
   );
 
   return (
-    <div id="walkthrough" className="bg-slate-50 text-slate-900">
+    <div id="walkthrough" className="bg-slate-50 text-slate-900 overflow-x-clip">
       {/* Section Header */}
-      <div className="mx-auto max-w-7xl px-4 pt-20 pb-8 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-7xl px-4 pt-14 pb-6 sm:pt-20 sm:pb-8 sm:px-6 lg:px-8">
         <div className="max-w-2xl">
           <div className="text-xs font-bold uppercase tracking-widest text-violet-600">
             Step-by-Step Pipeline Walkthrough
@@ -185,8 +185,8 @@ export function ScrollWalkthrough() {
 
       {/* STEP 01: Interactive Job Parser & Deterministic Highlighter (JobRadar #chat style) */}
       <section id="parser" className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
-        <div className="grid items-start gap-10 lg:grid-cols-2 lg:gap-12">
-          <div className="space-y-5">
+        <div className="grid items-start gap-8 sm:gap-10 lg:grid-cols-2 lg:gap-12">
+          <div className="min-w-0 space-y-5">
             <div className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-bold text-slate-700">
               <span className="text-violet-600">STEP 01</span> · Zero-AI First Pass
             </div>
@@ -264,8 +264,8 @@ export function ScrollWalkthrough() {
           </div>
 
           {/* Right: Highlighted Extraction Card */}
-          <div className="relative rounded-3xl border border-slate-200 bg-white p-6 shadow-xl shadow-slate-900/5">
-            <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
+          <div className="relative min-w-0 rounded-2xl sm:rounded-3xl border border-slate-200 bg-white p-4 sm:p-6 shadow-xl shadow-slate-900/5">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
               <span className="text-xs font-semibold text-violet-600">
                 NormalizedJob · Live Preview
               </span>
@@ -281,25 +281,25 @@ export function ScrollWalkthrough() {
             </div>
 
             <div className="space-y-2.5 text-xs">
-              <div className="flex items-center justify-between gap-4">
-                <span className="rounded-md bg-amber-100 px-2 py-1 font-medium text-amber-900">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="rounded-md bg-amber-100 px-2 py-1 font-medium text-amber-900 break-words">
                   Company: {parsed.company}
                 </span>
                 <span className="italic text-slate-400">company</span>
               </div>
-              <div className="flex items-center justify-between gap-4">
-                <span className="rounded-md bg-rose-100 px-2 py-1 font-medium text-rose-900">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="rounded-md bg-rose-100 px-2 py-1 font-medium text-rose-900 break-words">
                   Role: {parsed.role}
                 </span>
                 <span className="italic text-slate-400">title</span>
               </div>
-              <div className="flex items-center justify-between gap-4">
-                <span className="rounded-md bg-emerald-100 px-2 py-1 font-medium text-emerald-900">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="rounded-md bg-emerald-100 px-2 py-1 font-medium text-emerald-900 break-words">
                   Location: {parsed.location}
                 </span>
                 <span className="italic text-slate-400">location</span>
               </div>
-              <div className="flex items-center justify-between gap-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span
                   className={`rounded-md px-2 py-1 font-medium ${
                     parsed.expOk
@@ -376,8 +376,8 @@ export function ScrollWalkthrough() {
 
       {/* STEP 02: Weighted Scoring & Prompt-Injection Guard (JobRadar #pen style) */}
       <section id="scoring" className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
-        <div className="grid items-center gap-10 lg:grid-cols-2 lg:gap-12">
-          <div className="space-y-5">
+        <div className="grid items-center gap-8 sm:gap-10 lg:grid-cols-2 lg:gap-12">
+          <div className="min-w-0 space-y-5">
             <div className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-bold text-slate-700">
               <span className="text-violet-600">STEP 02</span> · Grounded Scoring &amp; Safety Guard
             </div>
@@ -423,7 +423,7 @@ export function ScrollWalkthrough() {
           </div>
 
           {/* Right Inspection Card */}
-          <div className="relative rounded-3xl border border-slate-200 bg-white p-6 shadow-xl shadow-slate-900/5">
+          <div className="relative min-w-0 rounded-2xl sm:rounded-3xl border border-slate-200 bg-white p-4 sm:p-6 shadow-xl shadow-slate-900/5">
             {safetyScenario === "strong" && (
               <div className="space-y-4">
                 <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -527,10 +527,10 @@ export function ScrollWalkthrough() {
       </section>
 
       {/* STEP 03: Instant Brevo Email & Meta WhatsApp Alert Preview */}
-      <section id="alerts" className="mx-auto max-w-7xl px-4 py-12 pb-20 sm:px-6 lg:px-8">
-        <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xl shadow-slate-900/5 md:p-10">
-          <div className="grid items-center gap-10 lg:grid-cols-2">
-            <div className="space-y-5">
+      <section id="alerts" className="mx-auto max-w-7xl px-4 py-10 pb-16 sm:py-12 sm:pb-20 sm:px-6 lg:px-8">
+        <div className="rounded-2xl sm:rounded-3xl border border-slate-200 bg-white p-4 sm:p-6 shadow-xl shadow-slate-900/5 md:p-10">
+          <div className="grid items-center gap-8 sm:gap-10 lg:grid-cols-2">
+            <div className="min-w-0 space-y-5">
               <div className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-bold text-slate-700">
                 <span className="text-violet-600">STEP 03</span> · Instant Multi-Channel Alerts
               </div>
@@ -542,7 +542,7 @@ export function ScrollWalkthrough() {
                 constraints (<code className="font-mono text-xs">uq_notification_idempotency_channel</code>) guarantee you never get alerted twice for the same role, and Email automatically acts as fallback if WhatsApp fails.
               </p>
 
-              <div className="flex gap-2.5">
+              <div className="flex flex-wrap gap-2.5">
                 <button
                   type="button"
                   onClick={() => setAlertChannel("email")}

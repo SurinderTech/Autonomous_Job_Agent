@@ -29,16 +29,22 @@ const DEFAULT_STATES: CardMotionState[] = Array.from({ length: 6 }, () => ({
 export function StickyFlipDeck({ isAuthenticated }: { isAuthenticated: boolean }) {
   const slotRefs = useRef<(HTMLDivElement | null)[]>([]);
   const [motionStates, setMotionStates] = useState<CardMotionState[]>(DEFAULT_STATES);
+  const [isDesktop, setIsDesktop] = useState(false);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduced) return;
 
     let rafId = 0;
 
     const update = () => {
       rafId = 0;
+      const desktop = window.innerWidth >= 768;
+      setIsDesktop(desktop);
+      if (!desktop || reduced) {
+        setMotionStates(DEFAULT_STATES);
+        return;
+      }
       const vh = window.innerHeight || 800;
       const nextStates: CardMotionState[] = [];
 
@@ -95,6 +101,7 @@ export function StickyFlipDeck({ isAuthenticated }: { isAuthenticated: boolean }
   }, []);
 
   const cardStyle = (idx: number): React.CSSProperties => {
+    if (!isDesktop) return {};
     const st = motionStates[idx] || { scale: 1, opacity: 1, rotateX: 0 };
     return {
       transform: `perspective(1400px) rotateX(${st.rotateX}deg) scale(${st.scale})`,
@@ -104,13 +111,16 @@ export function StickyFlipDeck({ isAuthenticated }: { isAuthenticated: boolean }
     };
   };
 
-  const stickyWrapperStyle = (idx: number): React.CSSProperties => ({
-    top: `${76 + idx * 14}px`,
-    zIndex: idx + 1,
-  });
+  const stickyWrapperStyle = (idx: number): React.CSSProperties =>
+    isDesktop
+      ? {
+          top: `${76 + idx * 14}px`,
+          zIndex: idx + 1,
+        }
+      : {};
 
   return (
-    <section id="modes" className="bg-white py-20 text-slate-900">
+    <section id="modes" className="bg-white py-14 sm:py-20 text-slate-900">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-2xl text-center">
           <div className="inline-flex items-center gap-2 rounded-full border border-violet-200 bg-violet-50 px-3.5 py-1 text-xs font-bold text-violet-700">
@@ -133,11 +143,11 @@ export function StickyFlipDeck({ isAuthenticated }: { isAuthenticated: boolean }
               slotRefs.current[0] = el;
             }}
             style={stickyWrapperStyle(0)}
-            className="sticky mb-8"
+            className="md:sticky mb-6 md:mb-8"
           >
             <div
               style={cardStyle(0)}
-              className="relative overflow-hidden rounded-[2rem] border border-amber-200/80 bg-amber-50 p-6 shadow-2xl transition-transform duration-150 ease-out md:min-h-[58vh] md:p-12"
+              className="relative overflow-hidden rounded-2xl sm:rounded-[2rem] border border-amber-200/80 bg-amber-50 p-5 sm:p-8 shadow-2xl transition-transform duration-150 ease-out md:min-h-[58vh] md:p-12"
             >
               <div className="pointer-events-none absolute -bottom-24 -right-24 h-72 w-72 rounded-full bg-amber-200/40 blur-2xl" />
               <div className="grid grid-cols-1 items-center gap-8 md:grid-cols-2 md:gap-10">
@@ -205,11 +215,11 @@ export function StickyFlipDeck({ isAuthenticated }: { isAuthenticated: boolean }
               slotRefs.current[1] = el;
             }}
             style={stickyWrapperStyle(1)}
-            className="sticky mb-8"
+            className="md:sticky mb-6 md:mb-8"
           >
             <div
               style={cardStyle(1)}
-              className="relative overflow-hidden rounded-[2rem] border border-violet-200/80 bg-violet-50 p-6 shadow-2xl transition-transform duration-150 ease-out md:min-h-[58vh] md:p-12"
+              className="relative overflow-hidden rounded-2xl sm:rounded-[2rem] border border-violet-200/80 bg-violet-50 p-5 sm:p-8 shadow-2xl transition-transform duration-150 ease-out md:min-h-[58vh] md:p-12"
             >
               <div className="pointer-events-none absolute -bottom-24 -right-24 h-72 w-72 rounded-full bg-violet-200/45 blur-2xl" />
               <div className="grid grid-cols-1 items-center gap-8 md:grid-cols-2 md:gap-10">
@@ -271,11 +281,11 @@ export function StickyFlipDeck({ isAuthenticated }: { isAuthenticated: boolean }
               slotRefs.current[2] = el;
             }}
             style={stickyWrapperStyle(2)}
-            className="sticky mb-8"
+            className="md:sticky mb-6 md:mb-8"
           >
             <div
               style={cardStyle(2)}
-              className="relative overflow-hidden rounded-[2rem] border border-emerald-200/80 bg-emerald-50 p-6 shadow-2xl transition-transform duration-150 ease-out md:min-h-[58vh] md:p-12"
+              className="relative overflow-hidden rounded-2xl sm:rounded-[2rem] border border-emerald-200/80 bg-emerald-50 p-5 sm:p-8 shadow-2xl transition-transform duration-150 ease-out md:min-h-[58vh] md:p-12"
             >
               <div className="pointer-events-none absolute -bottom-24 -right-24 h-72 w-72 rounded-full bg-emerald-200/40 blur-2xl" />
               <div className="grid grid-cols-1 items-center gap-8 md:grid-cols-2 md:gap-10">
@@ -337,11 +347,11 @@ export function StickyFlipDeck({ isAuthenticated }: { isAuthenticated: boolean }
               slotRefs.current[3] = el;
             }}
             style={stickyWrapperStyle(3)}
-            className="sticky mb-8"
+            className="md:sticky mb-6 md:mb-8"
           >
             <div
               style={cardStyle(3)}
-              className="relative overflow-hidden rounded-[2rem] border border-sky-200/80 bg-sky-50 p-6 shadow-2xl transition-transform duration-150 ease-out md:min-h-[58vh] md:p-12"
+              className="relative overflow-hidden rounded-2xl sm:rounded-[2rem] border border-sky-200/80 bg-sky-50 p-5 sm:p-8 shadow-2xl transition-transform duration-150 ease-out md:min-h-[58vh] md:p-12"
             >
               <div className="pointer-events-none absolute -bottom-24 -right-24 h-72 w-72 rounded-full bg-sky-200/45 blur-2xl" />
               <div className="grid grid-cols-1 items-center gap-8 md:grid-cols-2 md:gap-10">
@@ -412,11 +422,11 @@ export function StickyFlipDeck({ isAuthenticated }: { isAuthenticated: boolean }
               slotRefs.current[4] = el;
             }}
             style={stickyWrapperStyle(4)}
-            className="sticky mb-8"
+            className="md:sticky mb-6 md:mb-8"
           >
             <div
               style={cardStyle(4)}
-              className="relative overflow-hidden rounded-[2rem] border border-rose-200/80 bg-rose-50 p-6 shadow-2xl transition-transform duration-150 ease-out md:min-h-[58vh] md:p-12"
+              className="relative overflow-hidden rounded-2xl sm:rounded-[2rem] border border-rose-200/80 bg-rose-50 p-5 sm:p-8 shadow-2xl transition-transform duration-150 ease-out md:min-h-[58vh] md:p-12"
             >
               <div className="pointer-events-none absolute -bottom-24 -right-24 h-72 w-72 rounded-full bg-rose-200/40 blur-2xl" />
               <div className="grid grid-cols-1 items-center gap-8 md:grid-cols-2 md:gap-10">
@@ -479,11 +489,11 @@ export function StickyFlipDeck({ isAuthenticated }: { isAuthenticated: boolean }
               slotRefs.current[5] = el;
             }}
             style={stickyWrapperStyle(5)}
-            className="sticky mb-4"
+            className="md:sticky mb-4"
           >
             <div
               style={cardStyle(5)}
-              className="relative flex items-center justify-center overflow-hidden rounded-[2rem] bg-gradient-to-br from-violet-600 via-purple-600 to-fuchsia-600 p-8 text-white shadow-2xl transition-transform duration-150 ease-out md:min-h-[58vh] md:p-14"
+              className="relative flex items-center justify-center overflow-hidden rounded-2xl sm:rounded-[2rem] bg-gradient-to-br from-violet-600 via-purple-600 to-fuchsia-600 p-6 sm:p-8 text-white shadow-2xl transition-transform duration-150 ease-out md:min-h-[58vh] md:p-14"
             >
               <div className="pointer-events-none absolute -top-24 -left-24 h-72 w-72 rounded-full bg-white/15 blur-3xl" />
               <div className="pointer-events-none absolute -bottom-24 -right-24 h-72 w-72 rounded-full bg-fuchsia-300/20 blur-3xl" />

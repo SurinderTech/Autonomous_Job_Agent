@@ -79,9 +79,9 @@ export default function SettingsPage() {
                 <span className="text-slate-400">Name</span>
                 <span className="text-white">{user.full_name || "—"}</span>
               </div>
-              <div className="flex justify-between">
+              <div className="flex flex-wrap justify-between gap-2">
                 <span className="text-slate-400">Email</span>
-                <span className="text-white">{user.email}</span>
+                <span className="text-white break-all">{user.email}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-400">Role</span>
@@ -118,7 +118,7 @@ export default function SettingsPage() {
       </div>
 
       <Card className="space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
             <KeyRound className="h-4 w-4 text-sky-400" />
             ATS Boards, Scrapers, AI &amp; Auto-Apply Integrations
@@ -132,11 +132,11 @@ export default function SettingsPage() {
           {integrations.map((item) => (
             <div
               key={item.provider}
-              className="rounded-xl border border-slate-800 bg-[#0b0f17] p-3.5 space-y-2.5"
+              className="rounded-xl border border-slate-800 bg-[#0b0f17] p-3.5 space-y-2.5 min-w-0"
             >
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm font-semibold text-white">{item.label}</span>
                     <Badge>{item.category}</Badge>
                   </div>
@@ -152,7 +152,7 @@ export default function SettingsPage() {
                 )}
               </div>
 
-              <div className="flex gap-2">
+              <div className="flex flex-col sm:flex-row gap-2">
                 <Input
                   type="password"
                   value={keyDrafts[item.provider] || ""}
@@ -160,30 +160,32 @@ export default function SettingsPage() {
                     setKeyDrafts((prev) => ({ ...prev, [item.provider]: e.target.value }))
                   }
                   placeholder={`Enter ${item.label} API key / token`}
-                  className="h-8 text-xs"
+                  className="h-9 sm:h-8 text-xs"
                 />
-                <Button
-                  className="h-8 text-xs shrink-0"
-                  disabled={!keyDrafts[item.provider]?.trim() || saveKeyMutation.isPending}
-                  onClick={() =>
-                    saveKeyMutation.mutate({
-                      provider: item.provider,
-                      api_key: keyDrafts[item.provider].trim(),
-                    })
-                  }
-                >
-                  Save
-                </Button>
-                {item.source === "user" && (
+                <div className="flex gap-2 shrink-0">
                   <Button
-                    variant="secondary"
-                    className="h-8 px-2.5 text-xs text-rose-300"
-                    onClick={() => removeKeyMutation.mutate(item.provider)}
-                    title="Remove user key"
+                    className="h-9 sm:h-8 flex-1 sm:flex-initial text-xs shrink-0"
+                    disabled={!keyDrafts[item.provider]?.trim() || saveKeyMutation.isPending}
+                    onClick={() =>
+                      saveKeyMutation.mutate({
+                        provider: item.provider,
+                        api_key: keyDrafts[item.provider].trim(),
+                      })
+                    }
                   >
-                    <Trash2 className="h-3.5 w-3.5" />
+                    Save
                   </Button>
-                )}
+                  {item.source === "user" && (
+                    <Button
+                      variant="secondary"
+                      className="h-9 sm:h-8 px-2.5 text-xs text-rose-300"
+                      onClick={() => removeKeyMutation.mutate(item.provider)}
+                      title="Remove user key"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  )}
+                </div>
               </div>
             </div>
           ))}

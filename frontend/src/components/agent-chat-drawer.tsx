@@ -109,10 +109,11 @@ export function AgentChatDrawer() {
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-full bg-gradient-to-r from-violet-600 to-sky-600 px-4 py-3 text-xs font-semibold text-white shadow-xl shadow-violet-950/50 hover:from-violet-500 hover:to-sky-500 cursor-pointer"
+        className="fixed bottom-4 right-4 sm:bottom-5 sm:right-5 z-50 flex items-center gap-2 rounded-full bg-gradient-to-r from-violet-600 to-sky-600 px-3.5 py-2.5 sm:px-4 sm:py-3 text-xs font-semibold text-white shadow-xl shadow-violet-950/50 hover:from-violet-500 hover:to-sky-500 cursor-pointer"
       >
-        <MessageSquare className="h-4 w-4" />
-        <span>Agent Command Chat</span>
+        <MessageSquare className="h-4 w-4 shrink-0" />
+        <span className="sm:hidden">Agent Chat</span>
+        <span className="hidden sm:inline">Agent Command Chat</span>
         {autoApplyMode && (
           <span className="rounded-full bg-emerald-400/20 px-2 py-0.5 text-[10px] text-emerald-200 border border-emerald-400/40">
             70%+ Auto
@@ -121,7 +122,7 @@ export function AgentChatDrawer() {
       </button>
 
       {open && (
-        <div className="fixed bottom-20 right-5 z-50 flex h-[560px] w-[calc(100vw-2.5rem)] max-w-md flex-col overflow-hidden rounded-2xl border border-slate-700/80 bg-[#0b0f17] shadow-2xl shadow-black/70">
+        <div className="fixed inset-x-3 bottom-[4.5rem] top-16 z-50 flex flex-col overflow-hidden rounded-2xl border border-slate-700/80 bg-[#0b0f17] shadow-2xl shadow-black/70 sm:inset-x-auto sm:top-auto sm:bottom-20 sm:right-5 sm:h-[min(560px,calc(100dvh-7rem))] sm:w-[calc(100vw-2.5rem)] sm:max-w-md">
           {/* Header */}
           <div className="border-b border-slate-800 bg-[#0e1420] px-4 py-3">
             <div className="flex items-center justify-between gap-2">
@@ -195,7 +196,7 @@ export function AgentChatDrawer() {
                 className={`flex flex-col ${m.role === "user" ? "items-end" : "items-start"}`}
               >
                 <div
-                  className={`max-w-[90%] rounded-xl px-3.5 py-2.5 whitespace-pre-wrap leading-relaxed ${
+                  className={`max-w-[90%] rounded-xl px-3.5 py-2.5 whitespace-pre-wrap break-words leading-relaxed ${
                     m.role === "user"
                       ? "bg-violet-600 text-white"
                       : "border border-slate-800 bg-[#0e1420] text-slate-200"
@@ -205,7 +206,7 @@ export function AgentChatDrawer() {
                 </div>
 
                 {m.data && (
-                  <div className="mt-2 w-[92%] space-y-2">
+                  <div className="mt-2 w-[92%] space-y-2 min-w-0">
                     {m.data.actions_taken.length > 0 && (
                       <div className="flex flex-wrap gap-1.5">
                         {m.data.actions_taken.map((act, i) => (

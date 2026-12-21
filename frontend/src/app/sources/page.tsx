@@ -280,7 +280,7 @@ export default function SourcesPage() {
 
       {/* Telemetry Summary Strip */}
       {overview && (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
           <Card className="p-4">
             <div className="text-xs text-slate-400">Connected Sources</div>
             <div className="mt-1 text-xl font-bold text-white">
@@ -474,7 +474,7 @@ export default function SourcesPage() {
                         onChange={(e) => setEditCareersUrl(e.target.value)}
                         placeholder="Careers URL"
                       />
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
                         <Button
                           onClick={() =>
                             updateMonitorMutation.mutate({
@@ -497,7 +497,7 @@ export default function SourcesPage() {
                     </div>
                   ) : (
                     <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="space-y-1">
+                      <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <Building2 className="h-3.5 w-3.5 text-sky-400" />
                           <span className="text-sm font-semibold text-white">
@@ -594,8 +594,8 @@ export default function SourcesPage() {
         <div className="grid gap-4 md:grid-cols-2">
           {sources.map((src) => (
             <Card key={src.id} className="space-y-2.5">
-              <div className="flex items-start justify-between gap-3">
-                <div>
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="font-semibold text-white">{src.name}</h3>
                     <Badge>{src.category}</Badge>
@@ -634,7 +634,7 @@ export default function SourcesPage() {
                     <p className="mt-1 text-[11px] text-rose-300">Error: {src.last_error}</p>
                   )}
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <Button
                     variant="secondary"
                     onClick={() =>

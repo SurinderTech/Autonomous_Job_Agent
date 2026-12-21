@@ -261,7 +261,7 @@ export default function LoginPage() {
         </div>
 
         {/* Frosted Glass Auth Card */}
-        <div className="rounded-3xl border border-white/15 bg-[#0d1424]/88 p-7 shadow-2xl shadow-violet-950/50 backdrop-blur-2xl sm:p-8">
+        <div className="rounded-2xl sm:rounded-3xl border border-white/15 bg-[#0d1424]/88 p-5 shadow-2xl shadow-violet-950/50 backdrop-blur-2xl sm:p-8">
           {/* Header */}
           <div className="flex items-center gap-3.5">
             <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-600 to-sky-500 text-white shadow-lg shadow-violet-600/30">
@@ -524,7 +524,7 @@ export default function LoginPage() {
                   value={code}
                   onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
                   placeholder="123456"
-                  className="w-full rounded-xl border border-white/10 bg-[#070b14]/90 px-4 py-3 text-center font-mono text-xl tracking-[0.45em] text-white placeholder:text-slate-600 focus:border-violet-500 focus:outline-none"
+                  className="w-full rounded-xl border border-white/10 bg-[#070b14]/90 px-4 py-3 text-center font-mono text-lg sm:text-xl tracking-[0.28em] sm:tracking-[0.45em] text-white placeholder:text-slate-600 focus:border-violet-500 focus:outline-none"
                 />
               </div>
 
@@ -653,7 +653,7 @@ export default function LoginPage() {
                   value={code}
                   onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
                   placeholder="123456"
-                  className="w-full rounded-xl border border-white/10 bg-[#070b14]/90 px-4 py-2.5 text-center font-mono text-lg tracking-[0.4em] text-white placeholder:text-slate-600 focus:border-violet-500 focus:outline-none"
+                  className="w-full rounded-xl border border-white/10 bg-[#070b14]/90 px-4 py-2.5 text-center font-mono text-base sm:text-lg tracking-[0.25em] sm:tracking-[0.4em] text-white placeholder:text-slate-600 focus:border-violet-500 focus:outline-none"
                 />
               </div>
 

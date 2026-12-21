@@ -145,10 +145,10 @@ export function ResumeScannerSection({ isAuthenticated }: { isAuthenticated: boo
           </p>
         </div>
 
-        <div className="mt-12 grid items-center gap-10 lg:grid-cols-[0.95fr_1.05fr]">
+        <div className="mt-10 sm:mt-12 grid items-center gap-8 sm:gap-10 lg:grid-cols-[0.95fr_1.05fr]">
           {/* Left: Circular Glowing Orbital Resume Scanner Showcase */}
-          <div className="flex justify-center">
-            <div className="relative flex aspect-square w-full max-w-[430px] items-center justify-center rounded-full bg-[#1b202c] p-8 shadow-2xl shadow-violet-950/20 overflow-hidden">
+          <div className="flex justify-center min-w-0">
+            <div className="relative flex aspect-square w-full max-w-[340px] sm:max-w-[430px] items-center justify-center rounded-full bg-[#1b202c] p-4 sm:p-8 shadow-2xl shadow-violet-950/20 overflow-hidden">
               {/* Ambient purple diagonal rays & glow matching reference */}
               <div
                 className="pointer-events-none absolute inset-0"
@@ -161,11 +161,11 @@ export function ResumeScannerSection({ isAuthenticated }: { isAuthenticated: boo
               <div className="pointer-events-none absolute -left-8 bottom-1/4 h-px w-96 -rotate-[22deg] bg-gradient-to-r from-transparent via-purple-400/35 to-transparent" />
 
               {/* Layered dark backdrop card */}
-              <div className="relative z-10 w-[72%] max-w-[295px]">
-                <div className="absolute -inset-3 rounded-2xl border border-white/10 bg-slate-900/55 backdrop-blur-md" />
+              <div className="relative z-10 w-[84%] sm:w-[74%] max-w-[300px]">
+                <div className="absolute -inset-2.5 sm:-inset-3 rounded-2xl border border-white/10 bg-slate-900/55 backdrop-blur-md" />
 
                 {/* White Resume Document Card */}
-                <div className="relative rounded-xl bg-white p-4 text-[10px] text-slate-700 shadow-2xl overflow-hidden">
+                <div className="relative rounded-xl bg-white p-3 sm:p-4 text-[10px] text-slate-700 shadow-2xl overflow-hidden">
                   {/* Animated sweeping ATS laser line */}
                   <div
                     className={`pointer-events-none absolute inset-x-0 h-10 bg-gradient-to-b from-transparent via-violet-500/20 to-emerald-400/25 border-b border-emerald-400/70 transition-opacity ${
@@ -195,8 +195,8 @@ export function ResumeScannerSection({ isAuthenticated }: { isAuthenticated: boo
                     </div>
                   </div>
 
-                  <div className="mt-3 grid grid-cols-[1.25fr_0.9fr] gap-3 border-t border-slate-100 pt-2.5">
-                    <div className="space-y-2">
+                  <div className="mt-2.5 sm:mt-3 grid grid-cols-[1.15fr_0.85fr] gap-2 sm:gap-3 border-t border-slate-100 pt-2 sm:pt-2.5">
+                    <div className="min-w-0 space-y-2">
                       <div>
                         <div className="text-[7.5px] font-bold uppercase tracking-wider text-slate-400">
                           Summary
@@ -269,7 +269,7 @@ export function ResumeScannerSection({ isAuthenticated }: { isAuthenticated: boo
           </div>
 
           {/* Right: Interactive Resume Dropzone & Live Breakdown */}
-          <div className="space-y-4">
+          <div className="min-w-0 space-y-4">
             <div
               onDragOver={(e) => {
                 e.preventDefault();
@@ -282,18 +282,18 @@ export function ResumeScannerSection({ isAuthenticated }: { isAuthenticated: boo
                 const f = e.dataTransfer.files?.[0];
                 if (f) runPreviewScan({ file: f });
               }}
-              className={`rounded-2xl border-2 border-dashed p-5 transition ${
+              className={`rounded-2xl border-2 border-dashed p-4 sm:p-5 transition ${
                 isDragging
                   ? "border-violet-500 bg-violet-50/70"
                   : "border-slate-300 bg-white hover:border-violet-400"
               }`}
             >
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-violet-100 text-violet-700">
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-xl bg-violet-100 text-violet-700">
                     <Upload className="h-5 w-5" />
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <div className="text-sm font-semibold text-slate-900">
                       Drop your resume here (PDF, DOCX, or TXT)
                     </div>

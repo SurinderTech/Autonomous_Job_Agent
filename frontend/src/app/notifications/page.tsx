@@ -134,7 +134,7 @@ export default function NotificationsPage() {
             onChange={(e) => setEmailAddr(e.target.value)}
           />
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="mb-1 block text-xs text-slate-400">Min Match Score</label>
               <Input type="number" value={minScore} onChange={(e) => setMinScore(e.target.value)} />
@@ -145,7 +145,7 @@ export default function NotificationsPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="mb-1 block text-xs text-slate-400">Quiet Hours Start (0-23)</label>
               <Input type="number" value={quietStart} onChange={(e) => setQuietStart(e.target.value)} />

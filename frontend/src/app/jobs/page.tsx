@@ -56,8 +56,8 @@ export default function DiscoverJobsPage() {
         </Button>
       </div>
 
-      <Card className="flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-[220px]">
+      <Card className="flex flex-col sm:flex-row sm:items-center gap-3">
+        <div className="relative flex-1 min-w-0">
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
           <Input
             className="pl-9"
@@ -69,7 +69,7 @@ export default function DiscoverJobsPage() {
         <select
           value={minScore}
           onChange={(e) => setMinScore(e.target.value)}
-          className="rounded-lg border border-slate-700 bg-[#0b0f17] px-3 py-2 text-sm text-slate-200"
+          className="w-full sm:w-auto rounded-lg border border-slate-700 bg-[#0b0f17] px-3 py-2 text-sm text-slate-200"
         >
           <option value="0">All match scores</option>
           <option value="50">Score 50+</option>
@@ -88,7 +88,7 @@ export default function DiscoverJobsPage() {
         <div className="space-y-3">
           {jobs.map((job) => (
             <Card key={job.id} className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="space-y-1.5">
+              <div className="min-w-0 space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <Link
                     href={`/jobs/${job.id}`}

@@ -79,16 +79,16 @@ export function HeroSection({ isAuthenticated }: { isAuthenticated: boolean }) {
       <div className="pointer-events-none absolute bottom-32 left-10 hidden h-16 w-16 rounded-2xl border border-slate-300/60 rotate-12 lg:block" />
       <div className="pointer-events-none absolute top-14 right-14 hidden h-24 w-24 rounded-full border border-dashed border-violet-300/70 lg:block" />
 
-      <div className="relative mx-auto max-w-7xl px-4 pt-12 pb-16 sm:px-6 lg:px-8 lg:pt-20 lg:pb-20">
-        <div className="grid items-center gap-12 lg:grid-cols-[1.06fr_1fr] lg:gap-10">
+      <div className="relative mx-auto max-w-7xl px-4 pt-8 pb-14 sm:px-6 lg:px-8 lg:pt-20 lg:pb-20">
+        <div className="grid items-center gap-10 lg:grid-cols-[1.06fr_1fr] lg:gap-10">
           {/* Left column: Headline, Subtitle, CTAs */}
-          <div className="space-y-6">
+          <div className="min-w-0 space-y-5 sm:space-y-6">
             <div className="inline-flex items-center gap-2 rounded-full border border-violet-200 bg-violet-50/90 px-3.5 py-1.5 text-xs font-semibold text-violet-700 shadow-xs">
               <span className="h-2 w-2 rounded-full bg-violet-600 animate-pulse" />
               Autonomous_Job_Agent · Discover &amp; Notify V1
             </div>
 
-            <h1 className="text-4xl font-bold tracking-tight leading-[1.04] text-[#14181f] sm:text-5xl lg:text-6xl">
+            <h1 className="text-3xl font-bold tracking-tight leading-[1.08] text-[#14181f] sm:text-5xl lg:text-6xl">
               <span className="bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-600 bg-clip-text text-transparent">
                 Autonomous AI
               </span>
@@ -96,16 +96,16 @@ export function HeroSection({ isAuthenticated }: { isAuthenticated: boolean }) {
               Job Discovery Agent
             </h1>
 
-            <p className="max-w-xl text-base leading-relaxed text-slate-600 sm:text-lg">
+            <p className="max-w-xl text-sm leading-relaxed text-slate-600 sm:text-lg">
               Upload your PDF/DOCX resume for instant ATS testing, monitor 10 ATS boards
               (Greenhouse, Lever, Ashby, Workable) &amp; Firecrawl v2, and auto-apply via
               tailored Email with Resume or step-by-step Playwright automation.
             </p>
 
-            <div className="flex flex-wrap items-center gap-3.5 pt-1">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3 pt-1">
               <Link
                 href={isAuthenticated ? "/dashboard" : "/login?mode=register"}
-                className="inline-flex h-12 items-center gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-purple-600 px-6 text-sm font-semibold text-white shadow-lg shadow-violet-500/30 transition hover:from-violet-700 hover:to-purple-700"
+                className="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-purple-600 px-6 text-sm font-semibold text-white shadow-lg shadow-violet-500/30 transition hover:from-violet-700 hover:to-purple-700"
               >
                 <Sparkles className="h-4 w-4" />
                 {isAuthenticated ? "Open Workspace" : "Launch Your Agent Free"}
@@ -113,7 +113,7 @@ export function HeroSection({ isAuthenticated }: { isAuthenticated: boolean }) {
               </Link>
               <a
                 href="#walkthrough"
-                className="inline-flex h-12 items-center gap-2 rounded-xl border border-slate-300 bg-white px-5 text-sm font-semibold text-slate-800 transition hover:border-violet-400 hover:bg-violet-50/40"
+                className="inline-flex h-12 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-5 text-sm font-semibold text-slate-800 transition hover:border-violet-400 hover:bg-violet-50/40"
               >
                 Step-by-Step Walkthrough
                 <ArrowDown className="h-4 w-4 text-violet-600" />
@@ -137,7 +137,7 @@ export function HeroSection({ isAuthenticated }: { isAuthenticated: boolean }) {
           </div>
 
           {/* Right column: Framed Live Discovery Window + Floating Badges */}
-          <div className="relative mx-auto w-full max-w-lg lg:max-w-none">
+          <div className="relative mx-auto w-full min-w-0 max-w-lg lg:max-w-none">
             {/* Floating badge top-left */}
             <div className="animate-float-bob absolute -top-4 left-2 z-20 hidden items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50/95 px-3.5 py-1.5 text-xs font-semibold text-emerald-800 shadow-lg sm:inline-flex">
               <span className="h-2 w-2 rounded-full bg-emerald-500" />
@@ -145,22 +145,22 @@ export function HeroSection({ isAuthenticated }: { isAuthenticated: boolean }) {
             </div>
 
             {/* Main window card */}
-            <div className="relative rounded-3xl border border-slate-200/90 bg-white shadow-2xl shadow-slate-900/10 overflow-hidden">
+            <div className="relative rounded-2xl sm:rounded-3xl border border-slate-200/90 bg-white shadow-2xl shadow-slate-900/10 overflow-hidden">
               {/* macOS window bar */}
-              <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/90 px-4 py-3">
-                <div className="flex items-center gap-1.5">
+              <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/90 px-3 sm:px-4 py-3">
+                <div className="flex items-center gap-1.5 shrink-0">
                   <span className="h-2.5 w-2.5 rounded-full bg-rose-400" />
                   <span className="h-2.5 w-2.5 rounded-full bg-amber-400" />
                   <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" />
                 </div>
-                <span className="rounded-full border border-violet-200 bg-violet-50 px-3 py-0.5 text-[11px] font-semibold text-violet-700">
+                <span className="truncate rounded-full border border-violet-200 bg-violet-50 px-2.5 sm:px-3 py-0.5 text-[10px] sm:text-[11px] font-semibold text-violet-700">
                   Discovery &amp; Match Engine
                 </span>
-                <span className="text-[11px] font-mono text-slate-400">PostgreSQL 16</span>
+                <span className="hidden sm:inline text-[11px] font-mono text-slate-400">PostgreSQL 16</span>
               </div>
 
               {/* Log feed */}
-              <div className="space-y-2.5 p-5">
+              <div className="space-y-2.5 p-4 sm:p-5">
                 <div className="flex items-center justify-between text-xs text-slate-500 pb-1">
                   <span className="font-semibold text-slate-700 flex items-center gap-1.5">
                     <Radar className="h-3.5 w-3.5 text-violet-600" />
@@ -197,33 +197,33 @@ export function HeroSection({ isAuthenticated }: { isAuthenticated: boolean }) {
                 })}
 
                 {/* Mini summary strip inside card */}
-                <div className="grid grid-cols-3 gap-2 pt-2">
+                <div className="grid grid-cols-1 gap-2 pt-2 sm:grid-cols-3">
                   <div className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-center">
                     <div className="flex items-center justify-center gap-1 text-[11px] text-slate-500">
                       <Database className="h-3 w-3 text-sky-600" />
                       Dedupe
                     </div>
-                    <div className="mt-0.5 text-sm font-bold text-slate-900">SHA-256 + Fuzzy</div>
+                    <div className="mt-0.5 text-xs sm:text-sm font-bold text-slate-900">SHA-256 + Fuzzy</div>
                   </div>
                   <div className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-center">
                     <div className="flex items-center justify-center gap-1 text-[11px] text-slate-500">
                       <Filter className="h-3 w-3 text-amber-600" />
                       Pre-Filter
                     </div>
-                    <div className="mt-0.5 text-sm font-bold text-slate-900">Zero-AI Gate</div>
+                    <div className="mt-0.5 text-xs sm:text-sm font-bold text-slate-900">Zero-AI Gate</div>
                   </div>
                   <div className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-center">
                     <div className="flex items-center justify-center gap-1 text-[11px] text-slate-500">
                       <Cpu className="h-3 w-3 text-violet-600" />
                       LLM
                     </div>
-                    <div className="mt-0.5 text-sm font-bold text-slate-900">LiteLLM JSON</div>
+                    <div className="mt-0.5 text-xs sm:text-sm font-bold text-slate-900">LiteLLM JSON</div>
                   </div>
                 </div>
               </div>
 
               {/* Footer buttons inside window */}
-              <div className="flex items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/70 px-5 py-3">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 sm:gap-3 border-t border-slate-100 bg-slate-50/70 px-4 sm:px-5 py-3">
                 <a
                   href="#modes"
                   className="inline-flex flex-1 items-center justify-center rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:border-slate-300"

@@ -311,16 +311,16 @@ export default function OverviewPage() {
       </div>
 
       {/* KPI Strip */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-6">
         {statCards.map((s) => {
           const Icon = s.icon;
           return (
-            <Card key={s.label} className="flex items-center justify-between">
-              <div>
-                <div className="text-xs text-slate-400">{s.label}</div>
-                <div className="mt-1 text-xl font-bold text-white">{s.value}</div>
+            <Card key={s.label} className="flex items-center justify-between gap-2 p-3.5 sm:p-5">
+              <div className="min-w-0">
+                <div className="truncate text-[11px] sm:text-xs text-slate-400">{s.label}</div>
+                <div className="mt-1 text-lg sm:text-xl font-bold text-white">{s.value}</div>
               </div>
-              <div className="rounded-lg bg-sky-500/10 p-2.5 text-sky-400">
+              <div className="shrink-0 rounded-lg bg-sky-500/10 p-2 sm:p-2.5 text-sky-400">
                 <Icon className="h-4 w-4" />
               </div>
             </Card>
@@ -409,12 +409,12 @@ export default function OverviewPage() {
               {data.top_matches.map((m) => (
                 <div
                   key={m.match_id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-800 bg-[#0b0f17] p-3"
+                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-slate-800 bg-[#0b0f17] p-3"
                 >
-                  <div>
+                  <div className="min-w-0 flex-1">
                     <Link
                       href={`/jobs/${m.job_id}`}
-                      className="font-medium text-white hover:text-sky-400"
+                      className="block font-medium text-white hover:text-sky-400 break-words"
                     >
                       {m.title}
                     </Link>
@@ -423,7 +423,7 @@ export default function OverviewPage() {
                       {formatRelativeTime(m.discovered_at)}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <Badge className={scoreBadgeColor(m.overall_score)}>
                       {Math.round(m.overall_score)}% match
                     </Badge>

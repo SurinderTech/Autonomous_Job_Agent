@@ -377,10 +377,10 @@ function AgentStudioContent() {
             JD, send personalized HR emails with attachment, or run Playwright auto-apply.
           </p>
         </div>
-        <div className="flex rounded-lg border border-slate-800 bg-[#0e1420] p-1 text-xs">
+        <div className="flex w-full md:w-auto overflow-x-auto rounded-lg border border-slate-800 bg-[#0e1420] p-1 text-xs">
           <button
             onClick={() => setTab("url")}
-            className={`rounded-md px-3 py-1.5 font-medium cursor-pointer ${
+            className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 font-medium cursor-pointer ${
               tab === "url" ? "bg-sky-500/20 text-sky-300" : "text-slate-400 hover:text-white"
             }`}
           >
@@ -388,7 +388,7 @@ function AgentStudioContent() {
           </button>
           <button
             onClick={() => setTab("discover")}
-            className={`rounded-md px-3 py-1.5 font-medium cursor-pointer ${
+            className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 font-medium cursor-pointer ${
               tab === "discover" ? "bg-sky-500/20 text-sky-300" : "text-slate-400 hover:text-white"
             }`}
           >
@@ -396,7 +396,7 @@ function AgentStudioContent() {
           </button>
           <button
             onClick={() => setTab("orchestrate")}
-            className={`rounded-md px-3 py-1.5 font-medium cursor-pointer ${
+            className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 font-medium cursor-pointer ${
               tab === "orchestrate"
                 ? "bg-violet-500/25 text-violet-200"
                 : "text-slate-400 hover:text-white"
@@ -406,7 +406,7 @@ function AgentStudioContent() {
           </button>
           <button
             onClick={() => setTab("history")}
-            className={`rounded-md px-3 py-1.5 font-medium cursor-pointer ${
+            className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 font-medium cursor-pointer ${
               tab === "history" ? "bg-sky-500/20 text-sky-300" : "text-slate-400 hover:text-white"
             }`}
           >
@@ -1148,8 +1148,8 @@ function AgentStudioContent() {
                       className="rounded-lg border border-slate-800 bg-[#0b0f17] p-3.5 text-xs space-y-2.5"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                          <div className="text-sm font-semibold text-white">
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold text-white break-words">
                             {item.title}{" "}
                             <span className="font-normal text-slate-400">@ {item.company}</span>
                           </div>
@@ -1159,7 +1159,7 @@ function AgentStudioContent() {
                               href={item.apply_url}
                               target="_blank"
                               rel="noreferrer"
-                              className="text-sky-400 hover:underline"
+                              className="text-sky-400 hover:underline break-all"
                             >
                               {item.apply_url}
                             </a>

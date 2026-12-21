@@ -469,7 +469,7 @@ export default function ProfilePage() {
               placeholder="Full-Stack & AI Backend Engineer"
             />
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="mb-1 block text-xs text-slate-400">Phone (for Auto-Apply)</label>
               <Input
@@ -487,7 +487,7 @@ export default function ProfilePage() {
               />
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="mb-1 block text-xs text-slate-400">Years of Experience</label>
               <Input

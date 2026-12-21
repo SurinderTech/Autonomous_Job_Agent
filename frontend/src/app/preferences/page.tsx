@@ -122,7 +122,7 @@ export default function PreferencesPage() {
               placeholder="Mohali, Chandigarh, Bengaluru, Remote"
             />
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="mb-1 block text-xs text-slate-400">Workplace Types</label>
               <Input value={workplaces} onChange={(e) => setWorkplaces(e.target.value)} />

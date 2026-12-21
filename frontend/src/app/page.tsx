@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Activity, ArrowRight, ChevronDown, Github, LayoutDashboard } from "lucide-react";
+import { Activity, ArrowRight, ChevronDown, Github, LayoutDashboard, Menu, X } from "lucide-react";
 import { getAuthToken } from "@/lib/api";
 import { HeroSection } from "@/components/landing/hero-section";
 import { ResumeScannerSection } from "@/components/landing/resume-scanner";
@@ -31,21 +31,25 @@ const FAQS = [
 export default function LandingPage() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   useEffect(() => {
     setIsAuthenticated(Boolean(getAuthToken()));
   }, []);
 
   return (
-    <div className="min-h-screen bg-white text-slate-900">
+    <div className="min-h-screen bg-white text-slate-900 overflow-x-clip">
       {/* Sticky Top Navbar */}
-      <header className="sticky top-0 z-50 h-14 border-b border-slate-200/80 bg-white/85 backdrop-blur-xl">
-        <div className="mx-auto flex h-full max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-          <a href="#top" className="flex items-center gap-2.5 font-bold tracking-tight text-[#14181f]">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-violet-600 to-purple-600 text-white shadow-sm">
+      <header className="sticky top-0 z-50 border-b border-slate-200/80 bg-white/90 backdrop-blur-xl">
+        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 px-3 sm:px-6 lg:px-8">
+          <a
+            href="#top"
+            className="flex min-w-0 items-center gap-2 font-bold tracking-tight text-[#14181f]"
+          >
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-violet-600 to-purple-600 text-white shadow-sm">
               <Activity className="h-4 w-4" />
             </span>
-            <span className="text-sm sm:text-base">Autonomous_Job_Agent</span>
+            <span className="truncate text-xs sm:text-base">Autonomous_Job_Agent</span>
           </a>
 
           <nav className="hidden items-center gap-6 text-xs font-semibold text-slate-600 md:flex">
@@ -69,7 +73,7 @@ export default function LandingPage() {
             </a>
           </nav>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
             <a
               href="https://github.com/SurinderTech/Autonomous_Job_Agent"
               target="_blank"
@@ -82,7 +86,7 @@ export default function LandingPage() {
             {isAuthenticated ? (
               <Link
                 href="/dashboard"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-purple-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:from-violet-700 hover:to-purple-700"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-purple-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:from-violet-700 hover:to-purple-700"
               >
                 <LayoutDashboard className="h-3.5 w-3.5" />
                 Dashboard
@@ -91,20 +95,54 @@ export default function LandingPage() {
               <>
                 <Link
                   href="/login"
-                  className="rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                  className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
                 >
                   Sign In
                 </Link>
                 <Link
                   href="/login?mode=register"
-                  className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-violet-600 to-purple-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:from-violet-700 hover:to-purple-700"
+                  className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-violet-600 to-purple-600 px-2.5 sm:px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:from-violet-700 hover:to-purple-700"
                 >
-                  Get Started <ArrowRight className="h-3.5 w-3.5" />
+                  <span>Start</span>
+                  <span className="hidden sm:inline">Free</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
               </>
             )}
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen((v) => !v)}
+              aria-label={mobileNavOpen ? "Close menu" : "Open menu"}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 md:hidden cursor-pointer"
+            >
+              {mobileNavOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+            </button>
           </div>
         </div>
+
+        {mobileNavOpen && (
+          <div className="border-t border-slate-200/80 bg-white px-4 py-3 md:hidden">
+            <nav className="grid grid-cols-2 gap-2 text-xs font-semibold text-slate-700">
+              {[
+                { href: "#resume-scan", label: "Resume Scan" },
+                { href: "#walkthrough", label: "Step-by-Step" },
+                { href: "#parser", label: "Live Parser" },
+                { href: "#scoring", label: "AI Guard" },
+                { href: "#alerts", label: "Alerts" },
+                { href: "#modes", label: "Flip Cards" },
+              ].map((lnk) => (
+                <a
+                  key={lnk.href}
+                  href={lnk.href}
+                  onClick={() => setMobileNavOpen(false)}
+                  className="rounded-lg border border-slate-200/80 bg-slate-50 px-3 py-2 hover:border-violet-300 hover:text-violet-700"
+                >
+                  {lnk.label}
+                </a>
+              ))}
+            </nav>
+          </div>
+        )}
       </header>
 
       <main>
@@ -192,7 +230,7 @@ export default function LandingPage() {
             </div>
           </div>
 
-          <div className="mt-10 select-none text-center text-4xl font-black tracking-tighter text-violet-100 sm:text-7xl lg:text-8xl">
+          <div className="mt-10 select-none text-center text-[clamp(1.35rem,6.4vw,6rem)] font-black leading-none tracking-tighter text-violet-100">
             AUTONOMOUS_JOB_AGENT
           </div>
         </div>
