@@ -332,3 +332,118 @@ async def test_playwright_ws_resolution_and_vercel_guard(
     finally:
         get_settings.cache_clear()
 
+
+@pytest.mark.asyncio
+async def test_email_sanitizer_blocks_placeholders_hallucinated_urls_and_renders_br(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from types import SimpleNamespace
+
+    from app.engine.direct_agent import draft_application_email
+    from app.engine.resume_parser import extract_profile_insights, extract_text_from_resume
+    from app.notifications.email import send_job_application_email
+
+    # 1. PDF hyperlink extraction (/Annots /A /URI)
+    from pypdf import PdfWriter
+    from pypdf.generic import ArrayObject, DictionaryObject, NameObject, TextStringObject
+
+    buf = io.BytesIO()
+    writer = PdfWriter()
+    page = writer.add_blank_page(width=612, height=792)
+    annot = DictionaryObject(
+        {
+            NameObject("/Type"): NameObject("/Annot"),
+            NameObject("/Subtype"): NameObject("/Link"),
+            NameObject("/Rect"): ArrayObject(),
+            NameObject("/A"): DictionaryObject(
+                {
+                    NameObject("/S"): NameObject("/URI"),
+                    NameObject("/URI"): TextStringObject("https://github.com/SurinderTech"),
+                }
+            ),
+        }
+    )
+    page[NameObject("/Annots")] = ArrayObject([annot])
+    writer.write(buf)
+
+    extracted_txt, _ = extract_text_from_resume("resume.pdf", "application/pdf", buf.getvalue())
+    insights = extract_profile_insights(extracted_txt)
+    assert insights["github_url"] == "https://github.com/SurinderTech"
+
+    # 2. LLM output containing hallucinated GitHub URL + [Your LinkedIn URL] placeholders
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test-key")
+    monkeypatch.setenv("BREVO_API_KEY", "xkeysib-test-key")
+    monkeypatch.setenv("BREVO_SENDER_EMAIL", "alerts@autonomous-job-agent.ai")
+    get_settings.cache_clear()
+
+    fake_llm_resp = SimpleNamespace(
+        choices=[
+            SimpleNamespace(
+                message=SimpleNamespace(
+                    content=json.dumps(
+                        {
+                            "subject": "Application for Full Stack Developer — Surinder Kumar",
+                            "body": (
+                                "Dear Hiring Team at Synlumex AI,\n\n"
+                                "My GitHub profile (https://github.com/wrongguesseduser) showcases Operator AI "
+                                "and GrowthOS built with Python and FastAPI.\n\n"
+                                "I have attached my tailored resume for your review.\n\n"
+                                "Best regards, Surinder Kumar Punjab, India +91 9797486509 "
+                                "LinkedIn: [Your LinkedIn URL] GitHub: [Your GitHub URL]"
+                            ),
+                        }
+                    )
+                )
+            )
+        ]
+    )
+
+    async def _fake_acompletion(**kwargs):
+        return fake_llm_resp
+
+    monkeypatch.setattr("litellm.acompletion", _fake_acompletion)
+    try:
+        user = SimpleNamespace(email="surinderkumar3182@gmail.com", full_name="Surinder Kumar")
+        profile = SimpleNamespace(
+            phone="+91 9797486509",
+            location="Punjab, India",
+            headline="Full Stack & AI Engineer",
+            summary="Built Operator AI and GrowthOS.",
+            experience_years=1,
+            github_url="https://github.com/SurinderTech",
+            linkedin_url=None,
+            portfolio_url=None,
+            resume_text="Surinder Kumar\nBuilt Operator AI with FastAPI and GrowthOS with Next.js.",
+        )
+        draft = await draft_application_email(
+            user,
+            profile,
+            [],
+            job_title="Full Stack Developer",
+            company="Synlumex AI",
+            job_description="FastAPI, Python, Next.js",
+        )
+        body = draft["body"]
+        assert "wrongguesseduser" not in body
+        assert "[Your" not in body
+        assert "LinkedIn:" not in body
+        assert "Best regards,\nSurinder Kumar\nPunjab, India\n+91 9797486509\nsurinderkumar3182@gmail.com\nGitHub: https://github.com/SurinderTech" in body
+
+        with respx.mock(assert_all_called=True) as mock:
+            brevo_mock = mock.post("https://api.brevo.com/v3/smtp/email").respond(
+                201, json={"messageId": "<clean-email-1>"}
+            )
+            await send_job_application_email(
+                "hr@synlumex.com",
+                draft["subject"],
+                body,
+                candidate_name="Surinder Kumar",
+                candidate_email="surinderkumar3182@gmail.com",
+            )
+            sent_payload = json.loads(brevo_mock.calls[0].request.content.decode("utf-8"))
+            assert "Best regards,<br>Surinder Kumar<br>Punjab, India<br>+91 9797486509" in sent_payload["htmlContent"]
+    finally:
+        get_settings.cache_clear()
+

@@ -167,13 +167,16 @@ async def send_job_application_email(
     client: httpx.AsyncClient | None = None,
 ) -> DeliveryResult:
     """Send a personalized job application email with the candidate's resume attached via Brevo, plus optional Gmail BCC receipt."""
+    normalized = (body_text or "").replace("\r\n", "\n").replace("\r", "\n")
     paragraphs = "".join(
-        f"<p style='margin:0 0 12px;line-height:1.6'>{html.escape(p.strip())}</p>"
-        for p in body_text.split("\n\n")
+        "<p style='margin:0 0 12px;line-height:1.6'>"
+        f"{html.escape(p.strip()).replace(chr(10), '<br>')}"
+        "</p>"
+        for p in normalized.split("\n\n")
         if p.strip()
     )
     if not paragraphs:
-        paragraphs = f"<p style='line-height:1.6'>{html.escape(body_text).replace(chr(10), '<br>')}</p>"
+        paragraphs = f"<p style='line-height:1.6'>{html.escape(normalized).replace(chr(10), '<br>')}</p>"
     html_content = (
         "<div style='font-family:Inter,Arial,sans-serif;max-width:640px;margin:0 auto;color:#0f172a;font-size:14px'>"
         f"{paragraphs}"

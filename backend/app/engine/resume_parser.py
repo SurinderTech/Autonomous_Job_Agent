@@ -55,10 +55,56 @@ EXTENDED_SKILLS_VOCAB = sorted(
 )
 
 
+def _clean_extracted_url(url: str) -> str:
+    return (url or "").strip().rstrip(".,;)>]\"'")
+
+
+def _extract_pdf_hyperlinks(reader: Any) -> list[str]:
+    found: list[str] = []
+    seen: set[str] = set()
+    for page in getattr(reader, "pages", []):
+        try:
+            annots = page.get("/Annots") or []
+            if hasattr(annots, "get_object"):
+                annots = annots.get_object()
+            for annot_ref in annots:
+                annot = annot_ref.get_object() if hasattr(annot_ref, "get_object") else annot_ref
+                if not isinstance(annot, dict):
+                    continue
+                action = annot.get("/A")
+                if hasattr(action, "get_object"):
+                    action = action.get_object()
+                if isinstance(action, dict):
+                    raw_uri = action.get("/URI")
+                    if raw_uri is not None:
+                        uri = _clean_extracted_url(str(raw_uri))
+                        if uri.lower().startswith(("http://", "https://")) and uri.lower() not in seen:
+                            seen.add(uri.lower())
+                            found.append(uri)
+        except Exception:
+            continue
+    return found
+
+
+def _extract_docx_hyperlinks(doc: Any) -> list[str]:
+    found: list[str] = []
+    seen: set[str] = set()
+    try:
+        for rel in doc.part.rels.values():
+            if "hyperlink" in str(getattr(rel, "reltype", "")).lower():
+                uri = _clean_extracted_url(str(getattr(rel, "target_ref", "")))
+                if uri.lower().startswith(("http://", "https://")) and uri.lower() not in seen:
+                    seen.add(uri.lower())
+                    found.append(uri)
+    except Exception:
+        pass
+    return found
+
+
 def extract_text_from_resume(
     filename: str | None, content_type: str | None, raw_bytes: bytes
 ) -> tuple[str, str]:
-    """Extract clean plain text from PDF, DOCX, or TXT/MD resume uploads."""
+    """Extract clean plain text (and embedded profile hyperlinks) from PDF, DOCX, or TXT/MD uploads."""
     fname = (filename or "").lower().strip()
     ctype = (content_type or "").lower().strip()
 
@@ -72,6 +118,14 @@ def extract_text_from_resume(
             if txt.strip():
                 pages.append(txt.strip())
         cleaned = _normalize_whitespace("\n\n".join(pages))
+        pdf_links = [
+            u
+            for u in _extract_pdf_hyperlinks(reader)
+            if u.lower() not in cleaned.lower()
+            and not any(skip in u.lower() for skip in ("w3.org", "schemas.", "adobe.com"))
+        ]
+        if pdf_links:
+            cleaned = _normalize_whitespace(f"{cleaned}\n\nEmbedded Links: " + " | ".join(pdf_links))
         return cleaned, "application/pdf"
 
     if (
@@ -92,6 +146,14 @@ def extract_text_from_resume(
                 if cells:
                     chunks.append(" | ".join(cells))
         cleaned = _normalize_whitespace("\n".join(chunks))
+        docx_links = [
+            u
+            for u in _extract_docx_hyperlinks(doc)
+            if u.lower() not in cleaned.lower()
+            and not any(skip in u.lower() for skip in ("w3.org", "schemas."))
+        ]
+        if docx_links:
+            cleaned = _normalize_whitespace(f"{cleaned}\n\nEmbedded Links: " + " | ".join(docx_links))
         return (
             cleaned,
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -136,13 +198,10 @@ def extract_profile_insights(resume_text: str) -> dict[str, Any]:
     )
     linkedin_match = re.search(r"https?://(?:www\.)?linkedin\.com/in/[A-Za-z0-9_.\-%/]+", text, re.I)
     github_match = re.search(r"https?://(?:www\.)?github\.com/[A-Za-z0-9_.\-]+", text, re.I)
-    urls = re.findall(r"https?://[^\s<>()\"']+", text)
+    urls = [_clean_extracted_url(u) for u in re.findall(r"https?://[^\s<>()\"']+", text)]
+    coding_profiles = ("linkedin.com", "github.com", "leetcode.com", "hackerrank.com", "codechef.com")
     portfolio_url = next(
-        (
-            u
-            for u in urls
-            if "linkedin.com" not in u.lower() and "github.com" not in u.lower()
-        ),
+        (u for u in urls if not any(dom in u.lower() for dom in coding_profiles)),
         None,
     )
     exp_match = re.search(r"(\d+(?:\.\d+)?)\s*\+?\s*(?:years?|yrs?)\s+(?:of\s+)?experience", text, re.I)
