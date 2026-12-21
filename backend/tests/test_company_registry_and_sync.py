@@ -909,3 +909,81 @@ async def test_universal_chat_named_job_apply_for_this(
         assert "submission_receipt_email" in tools
         assert body["cards"][0]["title"] == "Software Engineer, Intern, Summer 2027"
         assert body["cards"][0]["form_status"] == "submitted"
+
+
+@pytest.mark.asyncio
+async def test_profile_and_chat_save_github_linkedin_portfolio_used_in_apply(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+):
+    from app.core.config import get_settings
+
+    monkeypatch.setattr("app.engine.matcher._has_configured_llm_key", lambda: False)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "")
+    monkeypatch.setenv("GROQ_API_KEY", "")
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    get_settings.cache_clear()
+
+    reg = await client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "links_saver@gmail.com",
+            "password": "StrongPassword123",
+            "full_name": "Surinder Kumar",
+        },
+    )
+    assert reg.status_code == 201
+    headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+
+    # 1. Save links via Universal Agent Chat (including scheme-less github.com/...)
+    chat_save = await client.post(
+        "/api/v1/agent/chat",
+        headers=headers,
+        json={
+            "message": (
+                "Save my github github.com/SurinderTech linkedin "
+                "https://linkedin.com/in/surindertech portfolio https://surinder.dev"
+            ),
+            "auto_apply_mode": False,
+        },
+    )
+    assert chat_save.status_code == 200
+    assert chat_save.json()["intent"] == "save_profile_links"
+
+    prof = await client.get("/api/v1/profile", headers=headers)
+    assert prof.status_code == 200
+    pdata = prof.json()
+    assert pdata["github_url"] == "https://github.com/SurinderTech"
+    assert pdata["linkedin_url"] == "https://linkedin.com/in/surindertech"
+    assert pdata["portfolio_url"] == "https://surinder.dev"
+
+    # 2. Verify inspect-url populates email signature AND Playwright form plan with all 3 links
+    with respx.mock(assert_all_called=False) as mock:
+        mock.get("https://jobs.example.com/fullstack").mock(
+            return_value=Response(
+                200,
+                text=(
+                    "<html><body><h1>Full Stack Engineer</h1>"
+                    "<form>"
+                    "<input name='linkedin_url' type='url'/>"
+                    "<input name='github_url' type='url'/>"
+                    "<input name='portfolio_website' type='url'/>"
+                    "</form></body></html>"
+                ),
+            )
+        )
+        insp = await client.post(
+            "/api/v1/agent/inspect-url",
+            headers=headers,
+            json={"url": "https://jobs.example.com/fullstack", "auto_tailor": False},
+        )
+        assert insp.status_code == 200
+        idata = insp.json()
+        draft_body = idata["email_draft"]["body"]
+        assert "https://github.com/SurinderTech" in draft_body
+        assert "https://linkedin.com/in/surindertech" in draft_body
+        assert "https://surinder.dev" in draft_body
+
+        fields_by_key = {f["key"]: f["value"] for f in idata["form_plan"]["fields"]}
+        assert fields_by_key["linkedin_url"] == "https://linkedin.com/in/surindertech"
+        assert fields_by_key["github_url"] == "https://github.com/SurinderTech"
+        assert fields_by_key["portfolio_website"] == "https://surinder.dev"

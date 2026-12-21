@@ -11,7 +11,7 @@ from loguru import logger
 from app.core.config import get_settings
 from app.engine.ats_analyzer import analyze_resume_ats
 from app.engine.matcher import _resolve_llm_api_key
-from app.engine.resume_parser import extract_skills_from_text
+from app.engine.resume_parser import extract_profile_insights, extract_skills_from_text
 from app.engine.url_security import sanitize_untrusted_job_text
 from app.models.entities import CandidateProfile, CandidateSkill, User
 
@@ -225,12 +225,13 @@ async def tailor_resume_to_jd(
         except Exception as exc:
             logger.warning(f"LLM resume tailoring fell back to deterministic mode: {exc}")
 
+    insights = extract_profile_insights((profile.resume_text if profile else "") or "")
     links = [
         u
         for u in [
-            profile.linkedin_url if profile else None,
-            profile.github_url if profile else None,
-            profile.portfolio_url if profile else None,
+            (profile.linkedin_url if profile and profile.linkedin_url else None) or insights.get("linkedin_url"),
+            (profile.github_url if profile and profile.github_url else None) or insights.get("github_url"),
+            (profile.portfolio_url if profile and profile.portfolio_url else None) or insights.get("portfolio_url"),
         ]
         if u
     ]

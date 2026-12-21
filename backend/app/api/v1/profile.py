@@ -83,6 +83,17 @@ async def get_profile(
     return await _build_profile_response(db, profile)
 
 
+def _normalize_profile_url(raw: str | None) -> str | None:
+    val = (raw or "").strip()
+    if not val:
+        return None
+    if val.startswith(("http://", "https://")):
+        return val
+    if "." in val and not val.startswith("/"):
+        return f"https://{val}"
+    return val
+
+
 @router.put("", response_model=ProfileResponse)
 async def update_profile(
     payload: ProfileUpdate,
@@ -94,6 +105,9 @@ async def update_profile(
     full_name = data.pop("full_name", None)
     if full_name is not None:
         current_user.full_name = full_name.strip()
+    for link_field in ("portfolio_url", "github_url", "linkedin_url"):
+        if link_field in data:
+            data[link_field] = _normalize_profile_url(data[link_field])
     for field, value in data.items():
         setattr(profile, field, value)
     await db.commit()

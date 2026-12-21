@@ -129,6 +129,58 @@ async def _find_matching_active_job(db: AsyncSession, text: str) -> Job | None:
     return best_job if best_score >= 68.0 else None
 
 
+def _extract_profile_links_from_message(text: str) -> dict[str, str]:
+    """Extract GitHub, LinkedIn, and Portfolio links when the user shares profile URLs in chat."""
+    candidates = re.findall(
+        r"(?:https?://)?(?:www\.)?(?:github\.com|linkedin\.com)/[^\s<>\"')]+|https?://[^\s<>\"')]+",
+        text,
+        flags=re.I,
+    )
+    extracted: dict[str, str] = {}
+    for raw in candidates:
+        u = raw.strip().rstrip(".,;)>]\"'")
+        if not u.startswith(("http://", "https://")):
+            u = f"https://{u}"
+        low = u.lower()
+        if "github.com/" in low and "github_url" not in extracted:
+            extracted["github_url"] = u
+        elif "linkedin.com/in/" in low and "linkedin_url" not in extracted:
+            extracted["linkedin_url"] = u
+        elif (
+            "linkedin.com" not in low
+            and "github.com" not in low
+            and not any(
+                board in low
+                for board in (
+                    "greenhouse.io",
+                    "lever.co",
+                    "ashbyhq.com",
+                    "workable.com",
+                    "smartrecruiters.com",
+                    "recruitee.com",
+                    "lnkd.in",
+                )
+            )
+            and "portfolio_url" not in extracted
+        ):
+            extracted["portfolio_url"] = u
+    return extracted
+
+
+def _is_profile_link_update_intent(text: str, low: str, found_links: dict[str, str]) -> bool:
+    if not found_links:
+        return False
+    job_action_words = ("inspect", "scrape", "job post", "hiring post", "jobs/", "/posts/", "apply for this", "email hr")
+    if any(w in low for w in job_action_words):
+        return False
+    has_profile_hint = any(
+        w in low
+        for w in ("my github", "my linkedin", "my portfolio", "save my", "update my", "add my", "remember my", "github", "linkedin", "portfolio")
+    )
+    only_profile_domains = all(k in ("github_url", "linkedin_url") for k in found_links)
+    return has_profile_hint or only_profile_domains
+
+
 async def execute_universal_agent_chat(
     db: AsyncSession,
     user: User,
@@ -150,6 +202,52 @@ async def execute_universal_agent_chat(
     cards: list[dict[str, Any]] = []
     suggested_links: list[dict[str, str]] = []
     reply_lines: list[str] = []
+
+    profile_links_in_msg = _extract_profile_links_from_message(text)
+    if _is_profile_link_update_intent(text, low, profile_links_in_msg):
+        updated_labels: list[str] = []
+        if "github_url" in profile_links_in_msg:
+            profile.github_url = profile_links_in_msg["github_url"]
+            updated_labels.append(f"GitHub: `{profile.github_url}`")
+        if "linkedin_url" in profile_links_in_msg:
+            profile.linkedin_url = profile_links_in_msg["linkedin_url"]
+            updated_labels.append(f"LinkedIn: `{profile.linkedin_url}`")
+        if "portfolio_url" in profile_links_in_msg:
+            profile.portfolio_url = profile_links_in_msg["portfolio_url"]
+            updated_labels.append(f"Portfolio: `{profile.portfolio_url}`")
+        await db.commit()
+        await db.refresh(profile)
+        db.add(
+            AgentActionLog(
+                user_id=user.id,
+                action_type="update_links",
+                status="done",
+                summary="Updated candidate GitHub/LinkedIn/Portfolio links via chat.",
+                steps=profile_links_in_msg,
+            )
+        )
+        await db.commit()
+        actions_taken.append({"tool": "save_profile_links", "status": "done", "detail": ", ".join(profile_links_in_msg.keys())})
+        all_saved = [
+            f"- GitHub: `{profile.github_url}`" if profile.github_url else "- GitHub: not set",
+            f"- LinkedIn: `{profile.linkedin_url}`" if profile.linkedin_url else "- LinkedIn: not set",
+            f"- Portfolio: `{profile.portfolio_url}`" if profile.portfolio_url else "- Portfolio: not set",
+        ]
+        return {
+            "reply": (
+                "Saved your profile links — the agent will automatically use them in every HR email, "
+                "tailored `.docx` resume, and Playwright form application:\n"
+                + "\n".join(all_saved)
+            ),
+            "intent": "save_profile_links",
+            "actions_taken": actions_taken,
+            "cards": [],
+            "suggested_links": [
+                {"label": "Agent Studio", "href": "/agent"},
+                {"label": "Resume & ATS", "href": "/profile"},
+            ],
+            "playwright_status": pw_diag,
+        }
 
     urls = URL_REGEX.findall(text)
     explicit_emails = EMAIL_REGEX.findall(text)

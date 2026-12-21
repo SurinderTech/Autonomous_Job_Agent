@@ -12,6 +12,7 @@ from loguru import logger
 
 from app.core.config import get_settings
 from app.engine.matcher import _resolve_llm_api_key
+from app.engine.resume_parser import extract_profile_insights
 from app.engine.url_security import validate_external_url
 from app.models.entities import CandidateProfile, CandidateSkill, User
 
@@ -37,6 +38,15 @@ def detect_ats_platform(url: str) -> str:
     return "generic"
 
 
+def _resolved_candidate_links(profile: CandidateProfile | None) -> tuple[str, str, str]:
+    resume_text = (profile.resume_text if profile else "") or ""
+    insights = extract_profile_insights(resume_text) if resume_text else {}
+    linkedin = ((profile.linkedin_url if profile and profile.linkedin_url else None) or insights.get("linkedin_url") or "").strip()
+    github = ((profile.github_url if profile and profile.github_url else None) or insights.get("github_url") or "").strip()
+    portfolio = ((profile.portfolio_url if profile and profile.portfolio_url else None) or insights.get("portfolio_url") or "").strip()
+    return linkedin, github, portfolio
+
+
 def _guess_field_value(
     field_name: str,
     field_label: str,
@@ -48,6 +58,7 @@ def _guess_field_value(
     parts = full_name.split(None, 1)
     first_name = parts[0] if parts else full_name
     last_name = parts[1] if len(parts) > 1 else ""
+    linkedin, github, portfolio = _resolved_candidate_links(profile)
 
     if "first" in text and "name" in text:
         return first_name
@@ -60,11 +71,13 @@ def _guess_field_value(
     if "phone" in text or "mobile" in text or "tel" in text:
         return (profile.phone if profile and profile.phone else "") or ""
     if "linkedin" in text:
-        return (profile.linkedin_url if profile and profile.linkedin_url else "") or ""
+        return linkedin
     if "github" in text:
-        return (profile.github_url if profile and profile.github_url else "") or ""
-    if "portfolio" in text or "website" in text or "url" in text:
-        return (profile.portfolio_url if profile and profile.portfolio_url else "") or ""
+        return github or portfolio
+    if "portfolio" in text or "website" in text or "personal" in text or "blog" in text:
+        return portfolio or github
+    if "url" in text or "link" in text:
+        return portfolio or linkedin or github
     if "location" in text or "city" in text or "address" in text:
         return (profile.location if profile and profile.location else "") or ""
     if "years" in text and "experience" in text:
@@ -82,6 +95,7 @@ async def _answer_custom_questions_with_llm(
     if not api_key or not questions:
         return {}
     settings = get_settings()
+    linkedin, github, portfolio = _resolved_candidate_links(profile)
     try:
         from litellm import acompletion
 
@@ -97,6 +111,7 @@ async def _answer_custom_questions_with_llm(
                     "role": "system",
                     "content": (
                         "Answer job application form fields concisely and truthfully from the candidate profile. "
+                        "Use only exact verified URLs provided for LinkedIn, GitHub, and Portfolio. "
                         "Return JSON mapping each field key to its suggested value."
                     ),
                 },
@@ -104,6 +119,11 @@ async def _answer_custom_questions_with_llm(
                     "role": "user",
                     "content": (
                         f"Candidate: {user.full_name} ({user.email})\n"
+                        f"Phone: {profile.phone if profile else ''}\n"
+                        f"Location: {profile.location if profile else ''}\n"
+                        f"LinkedIn: {linkedin}\n"
+                        f"GitHub: {github}\n"
+                        f"Portfolio: {portfolio}\n"
                         f"Headline: {profile.headline if profile else ''}\n"
                         f"Experience years: {profile.experience_years if profile else 0}\n"
                         f"Skills: {skill_str}\n"
@@ -194,13 +214,15 @@ async def inspect_application_form(
     if not detected_fields:
         full_name = (user.full_name or user.email.split("@")[0]).strip()
         parts = full_name.split(None, 1)
+        linkedin, github, portfolio = _resolved_candidate_links(profile)
         detected_fields = [
             {"key": "first_name", "label": "First Name", "type": "text", "selector": 'input[name*="first"]', "value": parts[0]},
             {"key": "last_name", "label": "Last Name", "type": "text", "selector": 'input[name*="last"]', "value": parts[1] if len(parts) > 1 else parts[0]},
             {"key": "email", "label": "Email", "type": "email", "selector": 'input[type="email"]', "value": user.email},
             {"key": "phone", "label": "Phone", "type": "tel", "selector": 'input[type="tel"]', "value": (profile.phone if profile else "") or ""},
-            {"key": "linkedin", "label": "LinkedIn URL", "type": "url", "selector": 'input[name*="linkedin"]', "value": (profile.linkedin_url if profile else "") or ""},
-            {"key": "github", "label": "GitHub / Portfolio", "type": "url", "selector": 'input[name*="github"]', "value": (profile.github_url or profile.portfolio_url if profile else "") or ""},
+            {"key": "linkedin", "label": "LinkedIn URL", "type": "url", "selector": 'input[name*="linkedin"]', "value": linkedin},
+            {"key": "github", "label": "GitHub URL", "type": "url", "selector": 'input[name*="github"]', "value": github},
+            {"key": "portfolio", "label": "Portfolio / Website", "type": "url", "selector": 'input[name*="portfolio"], input[name*="website"]', "value": portfolio},
             {"key": "resume", "label": "Resume File", "type": "file", "selector": 'input[type="file"]', "value": (profile.resume_filename if profile else None) or "Upload PDF/DOCX in Profile"},
         ]
 
