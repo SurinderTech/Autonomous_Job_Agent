@@ -52,6 +52,7 @@ class MessageResponse(BaseModel):
     message: str
     email_sent: bool = False
     verified: bool = False
+    access_token: str | None = None
 
 
 # --- Profile & Skills ---

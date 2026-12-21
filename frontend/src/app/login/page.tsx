@@ -15,7 +15,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
-import { API_BASE, apiFetch, setAuthToken } from "@/lib/api";
+import { API_BASE, ApiError, apiFetch, setAuthToken } from "@/lib/api";
 import { AgentBackgroundScene } from "@/components/auth/agent-background-scene";
 
 type AuthMode = "login" | "register" | "verify" | "forgot" | "reset";
@@ -30,6 +30,7 @@ interface MessageResult {
   message: string;
   email_sent?: boolean;
   verified?: boolean;
+  access_token?: string | null;
 }
 
 export default function LoginPage() {
@@ -100,7 +101,14 @@ export default function LoginPage() {
         method: "POST",
         body: JSON.stringify({ email: targetEmail.trim(), code: targetCode.trim() }),
       });
-      setNotice(res.message || "Email verified successfully.");
+      if (res.access_token) {
+        setAuthToken(res.access_token);
+        setHasToken(true);
+        setNotice(res.message || "Email verified successfully. Opening workspace...");
+        router.push("/dashboard");
+        return;
+      }
+      setNotice(res.message || "Email verified successfully. You can now sign in.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Email verification failed");
     } finally {
@@ -133,22 +141,39 @@ export default function LoginPage() {
         method: "POST",
         body: JSON.stringify(payload),
       });
-      setAuthToken(res.access_token);
-      setHasToken(true);
 
       if (mode === "register") {
+        if (res.is_verified && res.access_token) {
+          setAuthToken(res.access_token);
+          setHasToken(true);
+          router.push("/dashboard");
+          return;
+        }
+        setAuthToken(null);
+        setHasToken(false);
         setCode("");
         setMode("verify");
         setNotice(
           res.verification_email_sent
-            ? `Account created! We sent a 6-digit verification code via Brevo to ${email.trim()}.`
-            : "Account created! Enter your 6-digit verification code or continue to the workspace."
+            ? `Account created! Enter the 6-digit verification code sent via Brevo to ${email.trim()}.`
+            : "Account created! Verify your email with your 6-digit code before signing in."
         );
       } else {
+        setAuthToken(res.access_token);
+        setHasToken(true);
         router.push("/dashboard");
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Authentication failed");
+      const msg = err instanceof Error ? err.message : "Authentication failed";
+      if (err instanceof ApiError && err.status === 403 && /verif/i.test(msg)) {
+        setAuthToken(null);
+        setHasToken(false);
+        setCode("");
+        setMode("verify");
+        setNotice(msg);
+      } else {
+        setError(msg);
+      }
     } finally {
       setBusy(false);
     }

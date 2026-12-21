@@ -39,9 +39,16 @@ class Settings(BaseSettings):
     SECRET_KEY: str = "dev-secret-key-change-me-in-production-32chars"
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440
+    REQUIRE_EMAIL_VERIFICATION: bool | None = None
     GOOGLE_CLIENT_ID: str = ""
     GOOGLE_CLIENT_SECRET: str = ""
     GOOGLE_REDIRECT_URI: str = "http://localhost:8000/api/v1/auth/google/callback"
+
+    @property
+    def effective_require_email_verification(self) -> bool:
+        if self.REQUIRE_EMAIL_VERIFICATION is not None:
+            return self.REQUIRE_EMAIL_VERIFICATION
+        return self.APP_ENV == "production"
 
     # CORS
     CORS_ORIGINS: list[str] | str = Field(

@@ -182,3 +182,81 @@ async def test_google_oauth_signup_and_signin(
     finally:
         get_settings.cache_clear()
 
+
+@pytest.mark.asyncio
+async def test_production_blocks_unverified_local_login_and_workspace(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+):
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("CORS_ORIGINS", "https://autoapplyagent.tech")
+    monkeypatch.setenv("BREVO_API_KEY", "xkeysib-test-key")
+    monkeypatch.setenv("BREVO_SENDER_EMAIL", "alerts@autonomous-job-agent.ai")
+    monkeypatch.setenv("FRONTEND_URL", "https://autoapplyagent.tech")
+    get_settings.cache_clear()
+
+    try:
+        with respx.mock(assert_all_called=True) as mock:
+            brevo_route = mock.post("https://api.brevo.com/v3/smtp/email").respond(
+                201, json={"messageId": "<brevo-prod-verify>"}
+            )
+
+            reg = await client.post(
+                "/api/v1/auth/register",
+                json={
+                    "email": "strict-real-user@example.com",
+                    "password": "StrongPassword123",
+                    "full_name": "Real User",
+                },
+            )
+            assert reg.status_code == 201
+            reg_data = reg.json()
+            assert reg_data["is_verified"] is False
+            assert reg_data["access_token"] == ""
+            assert reg_data["verification_email_sent"] is True
+
+            # Cannot log in while unverified
+            blocked_login = await client.post(
+                "/api/v1/auth/login",
+                json={
+                    "email": "strict-real-user@example.com",
+                    "password": "StrongPassword123",
+                },
+            )
+            assert blocked_login.status_code == 403
+
+            sent_payload = json.loads(brevo_route.calls[0].request.content.decode("utf-8"))
+            code_match = re.search(r"\[(\d{6})\]", sent_payload["subject"])
+            assert code_match is not None
+            verify_code = code_match.group(1)
+
+            # Verifying email issues a valid workspace token
+            verified = await client.post(
+                "/api/v1/auth/verify-email",
+                json={"email": "strict-real-user@example.com", "code": verify_code},
+            )
+            assert verified.status_code == 200
+            v_data = verified.json()
+            assert v_data["verified"] is True
+            assert v_data["access_token"]
+
+            me_res = await client.get(
+                "/api/v1/auth/me",
+                headers={"Authorization": f"Bearer {v_data['access_token']}"},
+            )
+            assert me_res.status_code == 200
+            assert me_res.json()["is_verified"] is True
+
+            ok_login = await client.post(
+                "/api/v1/auth/login",
+                json={
+                    "email": "strict-real-user@example.com",
+                    "password": "StrongPassword123",
+                },
+            )
+            assert ok_login.status_code == 200
+            assert ok_login.json()["access_token"]
+    finally:
+        get_settings.cache_clear()
+

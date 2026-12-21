@@ -31,6 +31,11 @@ async def get_current_user(
     user = await db.get(User, user_id)
     if user is None or not user.is_active:
         raise credentials_exc
+    if get_settings().effective_require_email_verification and not user.is_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Email verification required before accessing the workspace.",
+        )
     return user
 
 

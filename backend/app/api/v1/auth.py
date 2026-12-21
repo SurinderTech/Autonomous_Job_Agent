@@ -88,7 +88,8 @@ async def register(payload: RegisterRequest, db: AsyncSession = Depends(get_db))
     if not email_res.success and email_res.error:
         logger.info(f"Verification email not sent for {user.email}: {email_res.error}")
 
-    token = create_access_token(user.id, extra_claims={"role": user.role})
+    require_verify = get_settings().effective_require_email_verification
+    token = "" if require_verify else create_access_token(user.id, extra_claims={"role": user.role})
     return TokenResponse(
         access_token=token,
         is_verified=user.is_verified,
@@ -106,6 +107,24 @@ async def login(payload: LoginRequest, db: AsyncSession = Depends(get_db)) -> To
         )
     if not user.is_active:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User is inactive")
+    if not user.is_verified:
+        now = datetime.now(timezone.utc)
+        expires_at = _ensure_utc(user.verification_expires_at)
+        sent_fresh = False
+        if expires_at is None or expires_at < now:
+            code = generate_otp_code()
+            user.verification_code_hash = hash_otp_code(user.email, "verify", code)
+            user.verification_expires_at = now + timedelta(minutes=30)
+            await db.commit()
+            verify_url = _auth_action_url("verify", user.email, code)
+            res = await send_verification_email(user.email, user.full_name, code, verify_url)
+            sent_fresh = res.success
+        detail = (
+            "Email not verified. We sent a fresh 6-digit verification code via Brevo."
+            if sent_fresh
+            else "Email not verified. Enter the 6-digit verification code sent to your email or click Resend."
+        )
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=detail)
 
     token = create_access_token(user.id, extra_claims={"role": user.role})
     return TokenResponse(access_token=token, is_verified=user.is_verified)
@@ -123,7 +142,11 @@ async def verify_email(
             detail="Invalid verification code or email",
         )
     if user.is_verified:
-        return MessageResponse(message="Email is already verified.", verified=True)
+        return MessageResponse(
+            message="Email is already verified.",
+            verified=True,
+            access_token=create_access_token(user.id, extra_claims={"role": user.role}),
+        )
 
     expires_at = _ensure_utc(user.verification_expires_at)
     if expires_at is None or expires_at < datetime.now(timezone.utc):
@@ -142,7 +165,12 @@ async def verify_email(
     user.verification_code_hash = None
     user.verification_expires_at = None
     await db.commit()
-    return MessageResponse(message="Email verified successfully.", verified=True)
+    token = create_access_token(user.id, extra_claims={"role": user.role})
+    return MessageResponse(
+        message="Email verified successfully.",
+        verified=True,
+        access_token=token,
+    )
 
 
 @router.post("/resend-verification", response_model=MessageResponse)
