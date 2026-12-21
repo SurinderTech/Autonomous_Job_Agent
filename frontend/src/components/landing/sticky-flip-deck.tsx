@@ -29,7 +29,7 @@ const DEFAULT_STATES: CardMotionState[] = Array.from({ length: 6 }, () => ({
 export function StickyFlipDeck({ isAuthenticated }: { isAuthenticated: boolean }) {
   const slotRefs = useRef<(HTMLDivElement | null)[]>([]);
   const [motionStates, setMotionStates] = useState<CardMotionState[]>(DEFAULT_STATES);
-  const [isDesktop, setIsDesktop] = useState(false);
+  const [isMobile, setIsMobile] = useState(false);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -39,40 +39,42 @@ export function StickyFlipDeck({ isAuthenticated }: { isAuthenticated: boolean }
 
     const update = () => {
       rafId = 0;
-      const desktop = window.innerWidth >= 768;
-      setIsDesktop(desktop);
-      if (!desktop || reduced) {
+      const mobile = window.innerWidth < 768;
+      setIsMobile(mobile);
+      if (reduced) {
         setMotionStates(DEFAULT_STATES);
         return;
       }
       const vh = window.innerHeight || 800;
+      const step = mobile ? 6 : 14;
+      const baseTop = mobile ? 62 : 76;
       const nextStates: CardMotionState[] = [];
 
       for (let i = 0; i < 6; i++) {
         const el = slotRefs.current[i];
         const nextEl = slotRefs.current[i + 1];
-        const stickyTop = 76 + i * 14;
+        const stickyTop = baseTop + i * step;
 
         let enterTilt = 0;
         if (el) {
           const rect = el.getBoundingClientRect();
           const distToPin = Math.max(0, rect.top - stickyTop);
           const enterRatio = Math.min(1, distToPin / (vh * 0.55));
-          enterTilt = enterRatio * 5.5;
+          enterTilt = enterRatio * (mobile ? 4.5 : 5.5);
         }
 
         let coverProgress = 0;
         if (nextEl) {
           const nextRect = nextEl.getBoundingClientRect();
-          const nextStickyTop = 76 + (i + 1) * 14;
-          const travelSpan = Math.max(220, vh * 0.65);
+          const nextStickyTop = baseTop + (i + 1) * step;
+          const travelSpan = Math.max(180, vh * (mobile ? 0.55 : 0.65));
           const raw = 1 - (nextRect.top - nextStickyTop) / travelSpan;
           coverProgress = Math.max(0, Math.min(1, raw));
         }
 
-        const scale = 1 - coverProgress * 0.065;
-        const opacity = 1 - coverProgress * 0.42;
-        const rotateX = enterTilt > 0.2 ? enterTilt : -coverProgress * 2.5;
+        const scale = 1 - coverProgress * (mobile ? 0.045 : 0.065);
+        const opacity = 1 - coverProgress * (mobile ? 0.35 : 0.42);
+        const rotateX = enterTilt > 0.2 ? enterTilt : -coverProgress * (mobile ? 2 : 2.5);
 
         nextStates.push({
           scale: Number(scale.toFixed(4)),
@@ -101,7 +103,6 @@ export function StickyFlipDeck({ isAuthenticated }: { isAuthenticated: boolean }
   }, []);
 
   const cardStyle = (idx: number): React.CSSProperties => {
-    if (!isDesktop) return {};
     const st = motionStates[idx] || { scale: 1, opacity: 1, rotateX: 0 };
     return {
       transform: `perspective(1400px) rotateX(${st.rotateX}deg) scale(${st.scale})`,
@@ -111,13 +112,10 @@ export function StickyFlipDeck({ isAuthenticated }: { isAuthenticated: boolean }
     };
   };
 
-  const stickyWrapperStyle = (idx: number): React.CSSProperties =>
-    isDesktop
-      ? {
-          top: `${76 + idx * 14}px`,
-          zIndex: idx + 1,
-        }
-      : {};
+  const stickyWrapperStyle = (idx: number): React.CSSProperties => ({
+    top: `${(isMobile ? 62 : 76) + idx * (isMobile ? 6 : 14)}px`,
+    zIndex: idx + 1,
+  });
 
   return (
     <section id="modes" className="bg-white py-14 sm:py-20 text-slate-900">
@@ -143,22 +141,22 @@ export function StickyFlipDeck({ isAuthenticated }: { isAuthenticated: boolean }
               slotRefs.current[0] = el;
             }}
             style={stickyWrapperStyle(0)}
-            className="md:sticky mb-6 md:mb-8"
+            className="sticky mb-8"
           >
             <div
               style={cardStyle(0)}
-              className="relative overflow-hidden rounded-2xl sm:rounded-[2rem] border border-amber-200/80 bg-amber-50 p-5 sm:p-8 shadow-2xl transition-transform duration-150 ease-out md:min-h-[58vh] md:p-12"
+              className="relative overflow-hidden rounded-2xl sm:rounded-[2rem] border border-amber-200/80 bg-amber-50 p-4 sm:p-8 shadow-2xl transition-transform duration-150 ease-out md:min-h-[58vh] md:p-12"
             >
               <div className="pointer-events-none absolute -bottom-24 -right-24 h-72 w-72 rounded-full bg-amber-200/40 blur-2xl" />
-              <div className="grid grid-cols-1 items-center gap-8 md:grid-cols-2 md:gap-10">
-                <div className="relative z-10 min-w-0 space-y-4">
+              <div className="grid grid-cols-1 items-center gap-4 md:grid-cols-2 md:gap-10">
+                <div className="relative z-10 min-w-0 space-y-2.5 md:space-y-4">
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1 text-xs font-bold tracking-wide text-amber-800 shadow-xs">
                     <Radar className="h-3.5 w-3.5" /> STAGE 01
                   </span>
-                  <h3 className="text-2xl font-bold tracking-tight text-[#14181f] md:text-4xl">
+                  <h3 className="text-xl sm:text-2xl font-bold tracking-tight text-[#14181f] md:text-4xl">
                     Non-stop 10-source discovery
                   </h3>
-                  <p className="max-w-md text-base leading-relaxed text-[#14181f]/75">
+                  <p className="max-w-md text-xs sm:text-sm md:text-base leading-relaxed text-[#14181f]/75">
                     Attach company slugs, RSS feeds, Adzuna queries, or Firecrawl v2 career URLs.
                     Celery Beat polls every source on schedule without manual refreshing.
                   </p>
@@ -215,22 +213,22 @@ export function StickyFlipDeck({ isAuthenticated }: { isAuthenticated: boolean }
               slotRefs.current[1] = el;
             }}
             style={stickyWrapperStyle(1)}
-            className="md:sticky mb-6 md:mb-8"
+            className="sticky mb-8"
           >
             <div
               style={cardStyle(1)}
-              className="relative overflow-hidden rounded-2xl sm:rounded-[2rem] border border-violet-200/80 bg-violet-50 p-5 sm:p-8 shadow-2xl transition-transform duration-150 ease-out md:min-h-[58vh] md:p-12"
+              className="relative overflow-hidden rounded-2xl sm:rounded-[2rem] border border-violet-200/80 bg-violet-50 p-4 sm:p-8 shadow-2xl transition-transform duration-150 ease-out md:min-h-[58vh] md:p-12"
             >
               <div className="pointer-events-none absolute -bottom-24 -right-24 h-72 w-72 rounded-full bg-violet-200/45 blur-2xl" />
-              <div className="grid grid-cols-1 items-center gap-8 md:grid-cols-2 md:gap-10">
-                <div className="relative z-10 min-w-0 space-y-4">
+              <div className="grid grid-cols-1 items-center gap-4 md:grid-cols-2 md:gap-10">
+                <div className="relative z-10 min-w-0 space-y-2.5 md:space-y-4">
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1 text-xs font-bold tracking-wide text-violet-800 shadow-xs">
                     <Database className="h-3.5 w-3.5" /> STAGE 02
                   </span>
-                  <h3 className="text-2xl font-bold tracking-tight text-[#14181f] md:text-4xl">
+                  <h3 className="text-xl sm:text-2xl font-bold tracking-tight text-[#14181f] md:text-4xl">
                     3-layer job deduplication
                   </h3>
-                  <p className="max-w-md text-base leading-relaxed text-[#14181f]/75">
+                  <p className="max-w-md text-xs sm:text-sm md:text-base leading-relaxed text-[#14181f]/75">
                     The same role often appears on Greenhouse, Adzuna, and Firecrawl at once.
                     Our deduplicator merges cross-posts into one canonical job while preserving
                     every source link.
@@ -281,22 +279,22 @@ export function StickyFlipDeck({ isAuthenticated }: { isAuthenticated: boolean }
               slotRefs.current[2] = el;
             }}
             style={stickyWrapperStyle(2)}
-            className="md:sticky mb-6 md:mb-8"
+            className="sticky mb-8"
           >
             <div
               style={cardStyle(2)}
-              className="relative overflow-hidden rounded-2xl sm:rounded-[2rem] border border-emerald-200/80 bg-emerald-50 p-5 sm:p-8 shadow-2xl transition-transform duration-150 ease-out md:min-h-[58vh] md:p-12"
+              className="relative overflow-hidden rounded-2xl sm:rounded-[2rem] border border-emerald-200/80 bg-emerald-50 p-4 sm:p-8 shadow-2xl transition-transform duration-150 ease-out md:min-h-[58vh] md:p-12"
             >
               <div className="pointer-events-none absolute -bottom-24 -right-24 h-72 w-72 rounded-full bg-emerald-200/40 blur-2xl" />
-              <div className="grid grid-cols-1 items-center gap-8 md:grid-cols-2 md:gap-10">
-                <div className="relative z-10 min-w-0 space-y-4">
+              <div className="grid grid-cols-1 items-center gap-4 md:grid-cols-2 md:gap-10">
+                <div className="relative z-10 min-w-0 space-y-2.5 md:space-y-4">
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1 text-xs font-bold tracking-wide text-emerald-800 shadow-xs">
                     <Filter className="h-3.5 w-3.5" /> STAGE 03
                   </span>
-                  <h3 className="text-2xl font-bold tracking-tight text-[#14181f] md:text-4xl">
+                  <h3 className="text-xl sm:text-2xl font-bold tracking-tight text-[#14181f] md:text-4xl">
                     Zero-AI deterministic pre-filter
                   </h3>
-                  <p className="max-w-md text-base leading-relaxed text-[#14181f]/75">
+                  <p className="max-w-md text-xs sm:text-sm md:text-base leading-relaxed text-[#14181f]/75">
                     Stop paying AI tokens to evaluate irrelevant roles. Hard deterministic gates
                     reject excluded titles, wrong locations, and senior experience floors first.
                   </p>
@@ -347,22 +345,22 @@ export function StickyFlipDeck({ isAuthenticated }: { isAuthenticated: boolean }
               slotRefs.current[3] = el;
             }}
             style={stickyWrapperStyle(3)}
-            className="md:sticky mb-6 md:mb-8"
+            className="sticky mb-8"
           >
             <div
               style={cardStyle(3)}
-              className="relative overflow-hidden rounded-2xl sm:rounded-[2rem] border border-sky-200/80 bg-sky-50 p-5 sm:p-8 shadow-2xl transition-transform duration-150 ease-out md:min-h-[58vh] md:p-12"
+              className="relative overflow-hidden rounded-2xl sm:rounded-[2rem] border border-sky-200/80 bg-sky-50 p-4 sm:p-8 shadow-2xl transition-transform duration-150 ease-out md:min-h-[58vh] md:p-12"
             >
               <div className="pointer-events-none absolute -bottom-24 -right-24 h-72 w-72 rounded-full bg-sky-200/45 blur-2xl" />
-              <div className="grid grid-cols-1 items-center gap-8 md:grid-cols-2 md:gap-10">
-                <div className="relative z-10 min-w-0 space-y-4">
+              <div className="grid grid-cols-1 items-center gap-4 md:grid-cols-2 md:gap-10">
+                <div className="relative z-10 min-w-0 space-y-2.5 md:space-y-4">
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1 text-xs font-bold tracking-wide text-sky-800 shadow-xs">
                     <Cpu className="h-3.5 w-3.5" /> STAGE 04
                   </span>
-                  <h3 className="text-2xl font-bold tracking-tight text-[#14181f] md:text-4xl">
+                  <h3 className="text-xl sm:text-2xl font-bold tracking-tight text-[#14181f] md:text-4xl">
                     Hybrid AI + weighted scoring
                   </h3>
-                  <p className="max-w-md text-base leading-relaxed text-[#14181f]/75">
+                  <p className="max-w-md text-xs sm:text-sm md:text-base leading-relaxed text-[#14181f]/75">
                     Every qualifying role is scored across 6 configurable weights using LiteLLM
                     (OpenRouter, Groq, or Gemini) with automatic deterministic fallback if a
                     provider is offline.
@@ -422,22 +420,22 @@ export function StickyFlipDeck({ isAuthenticated }: { isAuthenticated: boolean }
               slotRefs.current[4] = el;
             }}
             style={stickyWrapperStyle(4)}
-            className="md:sticky mb-6 md:mb-8"
+            className="sticky mb-8"
           >
             <div
               style={cardStyle(4)}
-              className="relative overflow-hidden rounded-2xl sm:rounded-[2rem] border border-rose-200/80 bg-rose-50 p-5 sm:p-8 shadow-2xl transition-transform duration-150 ease-out md:min-h-[58vh] md:p-12"
+              className="relative overflow-hidden rounded-2xl sm:rounded-[2rem] border border-rose-200/80 bg-rose-50 p-4 sm:p-8 shadow-2xl transition-transform duration-150 ease-out md:min-h-[58vh] md:p-12"
             >
               <div className="pointer-events-none absolute -bottom-24 -right-24 h-72 w-72 rounded-full bg-rose-200/40 blur-2xl" />
-              <div className="grid grid-cols-1 items-center gap-8 md:grid-cols-2 md:gap-10">
-                <div className="relative z-10 min-w-0 space-y-4">
+              <div className="grid grid-cols-1 items-center gap-4 md:grid-cols-2 md:gap-10">
+                <div className="relative z-10 min-w-0 space-y-2.5 md:space-y-4">
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1 text-xs font-bold tracking-wide text-rose-800 shadow-xs">
                     <Bell className="h-3.5 w-3.5" /> STAGE 05
                   </span>
-                  <h3 className="text-2xl font-bold tracking-tight text-[#14181f] md:text-4xl">
+                  <h3 className="text-xl sm:text-2xl font-bold tracking-tight text-[#14181f] md:text-4xl">
                     Instant alerts with zero spam
                   </h3>
-                  <p className="max-w-md text-base leading-relaxed text-[#14181f]/75">
+                  <p className="max-w-md text-xs sm:text-sm md:text-base leading-relaxed text-[#14181f]/75">
                     Be first to apply when a high-fit listing drops. Configure your minimum
                     score, daily alert cap, quiet hours, and automatic Brevo email fallback.
                   </p>
@@ -489,7 +487,7 @@ export function StickyFlipDeck({ isAuthenticated }: { isAuthenticated: boolean }
               slotRefs.current[5] = el;
             }}
             style={stickyWrapperStyle(5)}
-            className="md:sticky mb-4"
+            className="sticky mb-4"
           >
             <div
               style={cardStyle(5)}
