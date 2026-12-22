@@ -12,6 +12,7 @@ from app.models.entities import (
     CandidateProfile,
     Job,
     JobMatch,
+    JobPreference,
     JobSource,
     Notification,
     SavedJob,
@@ -95,6 +96,9 @@ async def get_dashboard_overview(
     profile = await db.scalar(
         select(CandidateProfile).where(CandidateProfile.user_id == current_user.id)
     )
+    prefs = await db.scalar(
+        select(JobPreference).where(JobPreference.user_id == current_user.id)
+    )
     recent_actions = (
         await db.scalars(
             select(AgentActionLog)
@@ -105,6 +109,23 @@ async def get_dashboard_overview(
     ).all()
 
     return {
+        "preferences": {
+            "target_roles": prefs.target_roles if prefs else [],
+            "excluded_roles": prefs.excluded_roles if prefs else [],
+            "preferred_locations": (
+                prefs.preferred_locations
+                if prefs and prefs.preferred_locations
+                else ([profile.location] if profile and profile.location else ["Mohali, Punjab"])
+            ),
+            "workplace_types": prefs.workplace_types if prefs else ["remote", "hybrid", "onsite"],
+            "employment_types": prefs.employment_types if prefs else ["full-time", "internship"],
+            "max_experience_years": prefs.max_experience_years if prefs else None,
+            "max_distance_km": getattr(prefs, "max_distance_km", 30) if prefs else 30,
+            "auto_apply_min_score": float(getattr(prefs, "auto_apply_min_score", 70.0) or 70.0) if prefs else 70.0,
+            "auto_apply_enabled": bool(getattr(prefs, "auto_apply_enabled", True)) if prefs else True,
+            "has_salary_only": bool(getattr(prefs, "has_salary_only", False)) if prefs else False,
+            "recent_days": getattr(prefs, "recent_days", None) if prefs else None,
+        },
         "kpis": {
             "total_jobs": total_jobs,
             "strong_matches": strong_matches,

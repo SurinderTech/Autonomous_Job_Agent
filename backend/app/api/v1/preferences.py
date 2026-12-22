@@ -4,8 +4,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
 from app.db.session import get_db
+from app.engine.geo import POPULAR_LOCATION_HUBS, reverse_geocode_coords
 from app.models.entities import CandidateSkill, JobPreference, User
 from app.schemas.api import (
+    DetectLocationRequest,
     LocationsUpdate,
     PreferencesResponse,
     PreferencesUpdate,
@@ -26,12 +28,7 @@ async def _get_or_create_prefs(db: AsyncSession, user_id: str) -> JobPreference:
     return prefs
 
 
-@router.get("", response_model=PreferencesResponse)
-async def get_preferences(
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-) -> PreferencesResponse:
-    prefs = await _get_or_create_prefs(db, current_user.id)
+def _to_prefs_response(prefs: JobPreference) -> PreferencesResponse:
     return PreferencesResponse(
         id=prefs.id,
         user_id=prefs.user_id,
@@ -43,8 +40,22 @@ async def get_preferences(
         min_salary=prefs.min_salary,
         salary_currency=prefs.salary_currency,
         max_experience_years=prefs.max_experience_years,
+        max_distance_km=getattr(prefs, "max_distance_km", 30) or 30,
+        auto_apply_min_score=float(getattr(prefs, "auto_apply_min_score", 70.0) or 70.0),
+        auto_apply_enabled=bool(getattr(prefs, "auto_apply_enabled", True)),
+        has_salary_only=bool(getattr(prefs, "has_salary_only", False)),
+        recent_days=getattr(prefs, "recent_days", None),
         scoring_weights=prefs.scoring_weights,
     )
+
+
+@router.get("", response_model=PreferencesResponse)
+async def get_preferences(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> PreferencesResponse:
+    prefs = await _get_or_create_prefs(db, current_user.id)
+    return _to_prefs_response(prefs)
 
 
 @router.put("", response_model=PreferencesResponse)
@@ -61,19 +72,7 @@ async def update_preferences(
         setattr(prefs, field, value)
     await db.commit()
     await db.refresh(prefs)
-    return PreferencesResponse(
-        id=prefs.id,
-        user_id=prefs.user_id,
-        target_roles=prefs.target_roles,
-        excluded_roles=prefs.excluded_roles,
-        preferred_locations=prefs.preferred_locations,
-        workplace_types=prefs.workplace_types,
-        employment_types=prefs.employment_types,
-        min_salary=prefs.min_salary,
-        salary_currency=prefs.salary_currency,
-        max_experience_years=prefs.max_experience_years,
-        scoring_weights=prefs.scoring_weights,
-    )
+    return _to_prefs_response(prefs)
 
 
 @router.put("/locations", response_model=PreferencesResponse)
@@ -86,21 +85,25 @@ async def update_locations(
     prefs.preferred_locations = payload.preferred_locations
     if payload.workplace_types is not None:
         prefs.workplace_types = payload.workplace_types
+    if payload.max_distance_km is not None:
+        prefs.max_distance_km = payload.max_distance_km
     await db.commit()
     await db.refresh(prefs)
-    return PreferencesResponse(
-        id=prefs.id,
-        user_id=prefs.user_id,
-        target_roles=prefs.target_roles,
-        excluded_roles=prefs.excluded_roles,
-        preferred_locations=prefs.preferred_locations,
-        workplace_types=prefs.workplace_types,
-        employment_types=prefs.employment_types,
-        min_salary=prefs.min_salary,
-        salary_currency=prefs.salary_currency,
-        max_experience_years=prefs.max_experience_years,
-        scoring_weights=prefs.scoring_weights,
-    )
+    return _to_prefs_response(prefs)
+
+
+@router.get("/hubs")
+async def list_location_hubs() -> dict[str, list[str]]:
+    return {"hubs": POPULAR_LOCATION_HUBS}
+
+
+@router.post("/detect-location")
+async def detect_location_from_coords(
+    payload: DetectLocationRequest,
+    current_user: User = Depends(get_current_user),
+) -> dict[str, float | str]:
+    label, lat, lon = reverse_geocode_coords(payload.lat, payload.lon)
+    return {"location": label, "lat": lat, "lon": lon}
 
 
 @router.get("/skills", response_model=list[SkillResponse])

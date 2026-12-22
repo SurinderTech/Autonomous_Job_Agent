@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 
+from app.engine.geo import classify_workplace, matches_location_within_radius
 from app.models.entities import CandidateProfile, Job, JobPreference
 
 
@@ -52,22 +53,27 @@ def evaluate_deterministic_filters(
                 f"Requires at least {job.experience_min} yrs experience (max allowed {max_allowed})",
             )
 
-    # Workplace / location preference check
+    # Workplace / location radius preference check
     allowed_workplaces = {w.strip().lower() for w in (preferences.workplace_types or []) if w}
-    job_workplace = (job.workplace_type or "").strip().lower()
-    if job_workplace and allowed_workplaces and job_workplace not in allowed_workplaces:
+    explicit_wp = (job.workplace_type or "").strip().lower()
+    if explicit_wp and allowed_workplaces and explicit_wp not in allowed_workplaces:
         return FilterResult(
             False,
             f"Workplace '{job.workplace_type}' outside preferred {sorted(allowed_workplaces)}",
         )
 
-    preferred_locs = [loc.strip().lower() for loc in (preferences.preferred_locations or []) if loc]
+    job_workplace = classify_workplace(job.workplace_type, job.location, job.title)
+    preferred_locs = [loc.strip() for loc in (preferences.preferred_locations or []) if loc and loc.strip()]
+    radius_km = getattr(preferences, "max_distance_km", 30)
     if preferred_locs and job_workplace != "remote" and job.location:
-        job_loc_lower = job.location.lower()
-        if "remote" not in job_loc_lower and not any(loc in job_loc_lower for loc in preferred_locs):
-            return FilterResult(
-                False,
-                f"Location '{job.location}' outside preferred locations",
-            )
+        if any(
+            matches_location_within_radius(anchor, job.location, job_workplace, radius_km)[0]
+            for anchor in preferred_locs
+        ):
+            return FilterResult(True, None)
+        return FilterResult(
+            False,
+            f"Location '{job.location}' outside preferred radius ({radius_km} km of {', '.join(preferred_locs)})",
+        )
 
     return FilterResult(True, None)

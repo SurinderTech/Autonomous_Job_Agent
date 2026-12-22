@@ -108,6 +108,11 @@ class PreferencesUpdate(BaseModel):
     min_salary: int | None = Field(default=None, ge=0)
     salary_currency: str = "INR"
     max_experience_years: float | None = Field(default=None, ge=0.0, le=50.0)
+    max_distance_km: int = Field(default=30, ge=0, le=5000)
+    auto_apply_min_score: float = Field(default=70.0, ge=0.0, le=100.0)
+    auto_apply_enabled: bool = True
+    has_salary_only: bool = False
+    recent_days: int | None = Field(default=None, ge=1, le=365)
     scoring_weights: dict[str, int] | None = None
 
     @field_validator("scoring_weights")
@@ -125,6 +130,12 @@ class PreferencesUpdate(BaseModel):
 class LocationsUpdate(BaseModel):
     preferred_locations: list[str]
     workplace_types: list[str] | None = None
+    max_distance_km: int | None = Field(default=None, ge=0, le=5000)
+
+
+class DetectLocationRequest(BaseModel):
+    lat: float = Field(ge=-90.0, le=90.0)
+    lon: float = Field(ge=-180.0, le=180.0)
 
 
 class PreferencesResponse(PreferencesUpdate):
@@ -141,6 +152,9 @@ class JobSummary(BaseModel):
     department: str | None = None
     employment_type: str | None = None
     workplace_type: str | None = None
+    workplace_normalized: str = "remote"
+    distance_km: float | None = None
+    auto_apply_eligible: bool = False
     experience_level: str | None = None
     required_skills: list[str] = Field(default_factory=list)
     salary_min: int | None = None
@@ -156,6 +170,37 @@ class JobSummary(BaseModel):
     explanation: list[str] = Field(default_factory=list)
     is_saved: bool = False
     application_status: str = "new"
+
+
+class NearbyMapPoint(BaseModel):
+    id: str
+    title: str
+    company: str
+    label: str
+    lat: float
+    lon: float
+    delta_lat: float
+    delta_lon: float
+    distance_km: float
+    match_score: float | None = None
+    apply_url: str
+
+
+class JobsSplitResponse(BaseModel):
+    city_anchor: str
+    anchor_lat: float | None = None
+    anchor_lon: float | None = None
+    radius_km: int
+    workplace_mode: str = "both"
+    remote_jobs: list[JobSummary] = Field(default_factory=list)
+    remote_total: int = 0
+    nearby_jobs: list[JobSummary] = Field(default_factory=list)
+    nearby_total: int = 0
+    nearby_exact_count: int = 0
+    onsite_pool_total: int = 0
+    auto_apply_ready_count: int = 0
+    map_points: list[NearbyMapPoint] = Field(default_factory=list)
+    active_filters: dict[str, Any] = Field(default_factory=dict)
 
 
 class JobDetail(JobSummary):

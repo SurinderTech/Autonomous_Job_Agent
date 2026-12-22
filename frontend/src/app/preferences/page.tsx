@@ -14,6 +14,9 @@ interface PrefData {
   min_salary: number | null;
   salary_currency: string;
   max_experience_years: number | null;
+  max_distance_km?: number;
+  auto_apply_min_score?: number;
+  auto_apply_enabled?: boolean;
   scoring_weights: Record<string, number>;
 }
 
@@ -27,9 +30,12 @@ export default function PreferencesPage() {
   const [targetRoles, setTargetRoles] = useState("");
   const [excludedRoles, setExcludedRoles] = useState("");
   const [locations, setLocations] = useState("");
-  const [workplaces, setWorkplaces] = useState("remote, hybrid");
+  const [workplaces, setWorkplaces] = useState("remote, hybrid, onsite");
   const [employmentTypes, setEmploymentTypes] = useState("full-time, internship");
   const [maxExp, setMaxExp] = useState("2");
+  const [maxDistanceKm, setMaxDistanceKm] = useState("30");
+  const [autoApplyMinScore, setAutoApplyMinScore] = useState("70");
+  const [autoApplyEnabled, setAutoApplyEnabled] = useState(true);
   const [weights, setWeights] = useState<Record<string, number>>({
     technical_skills: 30,
     role_relevance: 25,
@@ -48,6 +54,13 @@ export default function PreferencesPage() {
       setWorkplaces((prefs.workplace_types || []).join(", "));
       setEmploymentTypes((prefs.employment_types || []).join(", "));
       setMaxExp(prefs.max_experience_years !== null ? String(prefs.max_experience_years) : "");
+      if (typeof prefs.max_distance_km === "number") setMaxDistanceKm(String(prefs.max_distance_km));
+      if (typeof prefs.auto_apply_min_score === "number") {
+        setAutoApplyMinScore(String(prefs.auto_apply_min_score));
+      }
+      if (typeof prefs.auto_apply_enabled === "boolean") {
+        setAutoApplyEnabled(prefs.auto_apply_enabled);
+      }
       if (prefs.scoring_weights) setWeights(prefs.scoring_weights);
     }
   }, [prefs]);
@@ -69,11 +82,16 @@ export default function PreferencesPage() {
           workplace_types: splitCsv(workplaces),
           employment_types: splitCsv(employmentTypes),
           max_experience_years: maxExp ? Number(maxExp) : null,
+          max_distance_km: Number(maxDistanceKm) || 30,
+          auto_apply_min_score: Number(autoApplyMinScore) || 70,
+          auto_apply_enabled: autoApplyEnabled,
           scoring_weights: weights,
         }),
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["preferences"] });
+      qc.invalidateQueries({ queryKey: ["jobs-split"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
       setMessage("Preferences and scoring weights saved.");
     },
   });
@@ -135,14 +153,45 @@ export default function PreferencesPage() {
               />
             </div>
           </div>
-          <div>
-            <label className="mb-1 block text-xs text-slate-400">Max Required Experience (Years)</label>
-            <Input
-              type="number"
-              step="0.5"
-              value={maxExp}
-              onChange={(e) => setMaxExp(e.target.value)}
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block text-xs text-slate-400">Max Required Experience (Years)</label>
+              <Input
+                type="number"
+                step="0.5"
+                value={maxExp}
+                onChange={(e) => setMaxExp(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs text-slate-400">Nearby Onsite Radius (km)</label>
+              <Input
+                type="number"
+                step="5"
+                value={maxDistanceKm}
+                onChange={(e) => setMaxDistanceKm(e.target.value)}
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+            <div>
+              <label className="mb-1 block text-xs text-slate-400">Auto-Apply Min Match %</label>
+              <Input
+                type="number"
+                min="40"
+                max="95"
+                value={autoApplyMinScore}
+                onChange={(e) => setAutoApplyMinScore(e.target.value)}
+              />
+            </div>
+            <label className="flex items-center gap-2 pt-4 text-xs text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={autoApplyEnabled}
+                onChange={(e) => setAutoApplyEnabled(e.target.checked)}
+              />
+              Enable Auto-Apply eligibility indicators
+            </label>
           </div>
         </Card>
 

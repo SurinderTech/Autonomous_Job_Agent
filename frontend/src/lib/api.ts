@@ -87,6 +87,9 @@ export interface JobSummary {
   department?: string | null;
   employment_type: string | null;
   workplace_type: string | null;
+  workplace_normalized?: string;
+  distance_km?: number | null;
+  auto_apply_eligible?: boolean;
   experience_level?: string | null;
   required_skills: string[];
   salary_min: number | null;
@@ -102,6 +105,69 @@ export interface JobSummary {
   explanation: string[];
   is_saved: boolean;
   application_status: string;
+}
+
+export interface NearbyMapPoint {
+  id: string;
+  title: string;
+  company: string;
+  label: string;
+  lat: number;
+  lon: number;
+  delta_lat: number;
+  delta_lon: number;
+  distance_km: number;
+  match_score: number | null;
+  apply_url: string;
+}
+
+export interface PreferencesData {
+  id?: string;
+  user_id?: string;
+  target_roles: string[];
+  excluded_roles: string[];
+  preferred_locations: string[];
+  workplace_types: string[];
+  employment_types: string[];
+  min_salary: number | null;
+  salary_currency: string;
+  max_experience_years: number | null;
+  max_distance_km: number;
+  auto_apply_min_score: number;
+  auto_apply_enabled: boolean;
+  has_salary_only: boolean;
+  recent_days: number | null;
+  scoring_weights?: Record<string, number>;
+}
+
+export interface JobsSplitResponse {
+  city_anchor: string;
+  anchor_lat: number | null;
+  anchor_lon: number | null;
+  radius_km: number;
+  workplace_mode: string;
+  remote_jobs: JobSummary[];
+  remote_total: number;
+  nearby_jobs: JobSummary[];
+  nearby_total: number;
+  nearby_exact_count: number;
+  onsite_pool_total: number;
+  auto_apply_ready_count: number;
+  map_points: NearbyMapPoint[];
+  active_filters: {
+    target_roles: string[];
+    excluded_roles: string[];
+    preferred_locations: string[];
+    workplace_types: string[];
+    employment_types: string[];
+    max_experience_years: number | null;
+    max_distance_km: number;
+    min_score: number;
+    auto_apply_min_score: number;
+    auto_apply_enabled: boolean;
+    has_salary_only: boolean;
+    recent_days: number | null;
+  };
 }
 
 export interface ApplicationRecord {
@@ -231,6 +297,7 @@ export interface SourcesOverview {
 }
 
 export interface DashboardData {
+  preferences?: PreferencesData;
   kpis: {
     total_jobs: number;
     strong_matches: number;

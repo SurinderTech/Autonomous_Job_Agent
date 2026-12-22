@@ -1,9 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUpRight, Bookmark, RefreshCw, Search } from "lucide-react";
+import {
+  ArrowUpRight,
+  Bookmark,
+  Check,
+  Globe,
+  Laptop,
+  MapPin,
+  RefreshCw,
+  Search,
+} from "lucide-react";
 import { apiFetch, JobSummary } from "@/lib/api";
 import { Badge, Button, Card, Input } from "@/components/ui";
 import { formatRelativeTime, scoreBadgeColor } from "@/lib/utils";
@@ -12,13 +21,45 @@ export default function DiscoverJobsPage() {
   const qc = useQueryClient();
   const [search, setSearch] = useState("");
   const [minScore, setMinScore] = useState("0");
+  const [workplaceTab, setWorkplaceTab] = useState<"all" | "remote" | "onsite_hybrid">("all");
+  const [locationFilter, setLocationFilter] = useState("");
+  const [radiusKm, setRadiusKm] = useState("30");
+  const [employmentType, setEmploymentType] = useState("");
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const p = new URLSearchParams(window.location.search);
+    const wp = p.get("workplace");
+    if (wp === "remote" || wp === "onsite_hybrid" || wp === "all") {
+      setWorkplaceTab(wp);
+    }
+    const loc = p.get("location");
+    if (loc) setLocationFilter(loc);
+    const rad = p.get("radius_km");
+    if (rad) setRadiusKm(rad);
+  }, []);
 
   const { data: jobs = [], isLoading } = useQuery({
-    queryKey: ["jobs", search, minScore],
+    queryKey: [
+      "jobs",
+      search,
+      minScore,
+      workplaceTab,
+      locationFilter,
+      radiusKm,
+      employmentType,
+    ],
     queryFn: () => {
       const params = new URLSearchParams();
       if (search.trim()) params.set("q", search.trim());
       if (Number(minScore) > 0) params.set("min_score", minScore);
+      if (workplaceTab !== "all") params.set("workplace_type", workplaceTab);
+      if (locationFilter.trim()) params.set("location", locationFilter.trim());
+      if (workplaceTab === "onsite_hybrid" && locationFilter.trim() && radiusKm !== "") {
+        params.set("radius_km", radiusKm);
+      }
+      if (employmentType) params.set("employment_type", employmentType);
+      params.set("limit", "100");
       return apiFetch<JobSummary[]>(`/jobs?${params.toString()}`);
     },
   });
@@ -26,13 +67,17 @@ export default function DiscoverJobsPage() {
   const saveMutation = useMutation({
     mutationFn: ({ id, saved }: { id: string; saved: boolean }) =>
       apiFetch(`/jobs/${id}/save`, { method: saved ? "DELETE" : "POST" }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["jobs"] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["jobs"] });
+      qc.invalidateQueries({ queryKey: ["jobs-split"] });
+    },
   });
 
   const recomputeMutation = useMutation({
     mutationFn: () => apiFetch("/matches/recompute", { method: "POST" }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["jobs"] });
+      qc.invalidateQueries({ queryKey: ["jobs-split"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
     },
   });
@@ -43,7 +88,7 @@ export default function DiscoverJobsPage() {
         <div>
           <h1 className="text-2xl font-bold text-white">Discover Jobs</h1>
           <p className="text-sm text-slate-400">
-            Deduplicated opportunities ranked against your skills and preferences.
+            Separate Remote Opportunities and Nearby Onsite/Hybrid Roles ranked for you.
           </p>
         </div>
         <Button
@@ -56,25 +101,82 @@ export default function DiscoverJobsPage() {
         </Button>
       </div>
 
-      <Card className="flex flex-col sm:flex-row sm:items-center gap-3">
-        <div className="relative flex-1 min-w-0">
+      {/* Workplace Separation Tabs */}
+      <div className="flex flex-wrap items-center gap-2">
+        {(
+          [
+            { id: "all", label: "All Jobs", icon: Globe },
+            { id: "remote", label: "Remote Jobs", icon: Laptop },
+            { id: "onsite_hybrid", label: "Nearby Onsite & Hybrid", icon: MapPin },
+          ] as const
+        ).map((tab) => {
+          const Icon = tab.icon;
+          const active = workplaceTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setWorkplaceTab(tab.id)}
+              className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${
+                active
+                  ? "border-sky-500/50 bg-sky-500/15 text-sky-200"
+                  : "border-slate-800 bg-[#0d1324] text-slate-400 hover:border-slate-700 hover:text-slate-200"
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      <Card className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="relative lg:col-span-2">
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
           <Input
             className="pl-9"
-            placeholder="Search role, company, or location..."
+            placeholder="Search role, company, or skill..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
+        <Input
+          placeholder="City / Hub (e.g. Mohali, Punjab)"
+          value={locationFilter}
+          onChange={(e) => setLocationFilter(e.target.value)}
+        />
+        <div className="flex gap-2">
+          <select
+            value={radiusKm}
+            onChange={(e) => setRadiusKm(e.target.value)}
+            className="w-full rounded-lg border border-slate-700 bg-[#0b0f17] px-2.5 py-2 text-xs text-slate-200"
+          >
+            <option value="15">Within 15 km</option>
+            <option value="30">Within 30 km</option>
+            <option value="50">Within 50 km</option>
+            <option value="100">Within 100 km</option>
+            <option value="0">Any distance</option>
+          </select>
+          <select
+            value={employmentType}
+            onChange={(e) => setEmploymentType(e.target.value)}
+            className="w-full rounded-lg border border-slate-700 bg-[#0b0f17] px-2.5 py-2 text-xs text-slate-200"
+          >
+            <option value="">All types</option>
+            <option value="full-time">Full-time</option>
+            <option value="internship">Internship</option>
+            <option value="contract">Contract</option>
+          </select>
+        </div>
         <select
           value={minScore}
           onChange={(e) => setMinScore(e.target.value)}
-          className="w-full sm:w-auto rounded-lg border border-slate-700 bg-[#0b0f17] px-3 py-2 text-sm text-slate-200"
+          className="w-full rounded-lg border border-slate-700 bg-[#0b0f17] px-3 py-2 text-xs text-slate-200"
         >
           <option value="0">All match scores</option>
           <option value="50">Score 50+</option>
-          <option value="75">Score 75+ (Strong)</option>
-          <option value="85">Score 85+ (Top)</option>
+          <option value="70">Score 70+ (Auto-apply)</option>
+          <option value="80">Score 80+ (Top)</option>
         </select>
       </Card>
 
@@ -82,7 +184,7 @@ export default function DiscoverJobsPage() {
         <div className="text-sm text-slate-400">Loading discovered jobs...</div>
       ) : jobs.length === 0 ? (
         <Card className="p-8 text-center text-sm text-slate-400">
-          No matching jobs found. Try adjusting filters or polling a source in Sources.
+          No matching jobs found. Try widening the distance radius or polling sources in Command Center.
         </Card>
       ) : (
         <div className="space-y-3">
@@ -101,12 +203,19 @@ export default function DiscoverJobsPage() {
                       {Math.round(job.match_score)}% match
                     </Badge>
                   )}
+                  <Badge className="border-indigo-500/30 bg-indigo-500/10 text-indigo-300 capitalize">
+                    {job.workplace_normalized || job.workplace_type || "remote"}
+                  </Badge>
+                  {job.distance_km !== null && job.distance_km !== undefined && (
+                    <Badge className="border-cyan-500/30 bg-cyan-500/10 text-cyan-300">
+                      {job.distance_km} km away
+                    </Badge>
+                  )}
                   <Badge>{job.primary_source}</Badge>
                 </div>
                 <div className="text-xs text-slate-400">
-                  {job.company} · {job.location || "Unspecified"} ·{" "}
-                  {job.workplace_type || "workplace unknown"} ·{" "}
-                  {job.employment_type || "type unknown"} · Discovered{" "}
+                  {job.company} · {job.location || "Remote / Unspecified"} ·{" "}
+                  {job.employment_type || "Full-time"} · Discovered{" "}
                   {formatRelativeTime(job.discovered_at)}
                 </div>
                 {job.required_skills.length > 0 && (
@@ -123,7 +232,7 @@ export default function DiscoverJobsPage() {
                 )}
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <Button
                   variant={job.is_saved ? "primary" : "secondary"}
                   onClick={() => saveMutation.mutate({ id: job.id, saved: job.is_saved })}
@@ -131,13 +240,19 @@ export default function DiscoverJobsPage() {
                   <Bookmark className="h-4 w-4" />
                   {job.is_saved ? "Saved" : "Save"}
                 </Button>
+                <Link
+                  href={`/agent?tab=url&url=${encodeURIComponent(job.apply_url)}`}
+                  className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-indigo-500 to-violet-600 px-3.5 py-2 text-sm font-medium text-white hover:from-indigo-400 hover:to-violet-500"
+                >
+                  Apply <Check className="h-4 w-4" />
+                </Link>
                 <a
                   href={job.apply_url}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 rounded-lg bg-sky-500 px-3.5 py-2 text-sm font-medium text-slate-950 hover:bg-sky-400"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-3 py-2 text-xs font-medium text-slate-300 hover:border-sky-500"
                 >
-                  Apply <ArrowUpRight className="h-4 w-4" />
+                  Post <ArrowUpRight className="h-3.5 w-3.5" />
                 </a>
               </div>
             </Card>

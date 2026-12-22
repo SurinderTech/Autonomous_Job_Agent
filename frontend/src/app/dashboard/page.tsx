@@ -30,6 +30,7 @@ import {
   Upload,
 } from "lucide-react";
 import { AgentStartResult, apiFetch, DashboardData, SourcesOverview } from "@/lib/api";
+import { SmartJobSplit } from "@/components/smart-job-split";
 import { Badge, Button, Card, Input } from "@/components/ui";
 import { formatRelativeTime, scoreBadgeColor } from "@/lib/utils";
 
@@ -327,6 +328,9 @@ export default function OverviewPage() {
           );
         })}
       </div>
+
+      {/* Smart Agent Target Filters + Remote vs Nearby Onsite Jobs Split */}
+      <SmartJobSplit initialPreferences={data.preferences} />
 
       <div className="grid gap-6 lg:grid-cols-5">
         <Card className="lg:col-span-2 space-y-5">

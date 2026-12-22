@@ -121,6 +121,11 @@ class JobPreference(Base, TimestampMixin):
     min_salary: Mapped[int | None] = mapped_column(Integer, nullable=True)
     salary_currency: Mapped[str] = mapped_column(String(10), default="INR", nullable=False)
     max_experience_years: Mapped[float | None] = mapped_column(Float, nullable=True)
+    max_distance_km: Mapped[int] = mapped_column(Integer, default=30, nullable=False)
+    auto_apply_min_score: Mapped[float] = mapped_column(Float, default=70.0, nullable=False)
+    auto_apply_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    has_salary_only: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    recent_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
     scoring_weights: Mapped[dict[str, int]] = mapped_column(
         JSON,
         default=lambda: {
