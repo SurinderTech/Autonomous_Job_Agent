@@ -431,6 +431,44 @@ async def test_email_sanitizer_blocks_placeholders_hallucinated_urls_and_renders
         assert "LinkedIn:" not in body
         assert "Best regards,\nSurinder Kumar\nPunjab, India\n+91 9797486509\nsurinderkumar3182@gmail.com\nGitHub: https://github.com/SurinderTech" in body
 
+        # 3. Verify dense 4-sentence LLM paragraphs get automatically split into scannable 2-3 line chunks
+        dense_resp = SimpleNamespace(
+            choices=[
+                SimpleNamespace(
+                    message=SimpleNamespace(
+                        content=json.dumps(
+                            {
+                                "subject": "Full Stack Developer — Surinder Kumar",
+                                "body": (
+                                    "Dear Hiring Team at Synlumex AI,\n"
+                                    "I built Operator AI for autonomous multi-agent business workflows using Python and FastAPI. "
+                                    "At ThinkNEXT Technologies, I shipped a Resume Intelligence Platform powered by PostgreSQL and LLMs. "
+                                    "I also launched GrowthOS with Next.js and React.js for daily AI-guided execution. "
+                                    "I have attached my resume for your review and would love to connect."
+                                ),
+                            }
+                        )
+                    )
+                )
+            ]
+        )
+
+        async def _fake_dense(**kwargs):
+            return dense_resp
+
+        monkeypatch.setattr("litellm.acompletion", _fake_dense)
+        dense_draft = await draft_application_email(
+            user,
+            profile,
+            [],
+            job_title="Full Stack Developer",
+            company="Synlumex AI",
+            job_description="Python, FastAPI, Next.js",
+        )
+        # Greeting + 2-sentence chunks + signature => at least 4 paragraph blocks separated by \n\n
+        assert len(dense_draft["body"].split("\n\n")) >= 4
+        assert dense_draft["body"].startswith("Dear Hiring Team at Synlumex AI,\n\n")
+
         with respx.mock(assert_all_called=True) as mock:
             brevo_mock = mock.post("https://api.brevo.com/v3/smtp/email").respond(
                 201, json={"messageId": "<clean-email-1>"}
