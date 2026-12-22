@@ -264,14 +264,20 @@ async def execute_universal_agent_chat(
                 job_description=scraped["description"],
             )
             recipient = explicit_emails[0] if explicit_emails else (scraped["recruiter_emails"][0] if scraped["recruiter_emails"] else None)
+            has_master_file = bool(profile.resume_file_b64 and profile.resume_filename)
             tailored = None
-            if (profile.resume_text or "").strip() or skills:
+            if not has_master_file and ((profile.resume_text or "").strip() or skills):
                 tailored = await tailor_resume_to_jd(
                     user, profile, skills,
                     job_title=scraped["title"], company=scraped["company"],
                     job_description=scraped["description"],
                 )
                 actions_taken.append({"tool": "tailor_resume", "status": "done", "detail": tailored["tailored_filename"]})
+
+            chosen_name = profile.resume_filename if has_master_file else (tailored["tailored_filename"] if tailored else profile.resume_filename)
+            chosen_b64 = profile.resume_file_b64 if has_master_file else (tailored["tailored_file_b64"] if tailored else profile.resume_file_b64)
+            if has_master_file:
+                actions_taken.append({"tool": "master_resume", "status": "done", "detail": chosen_name})
 
             wants_send = any(w in low for w in ("send", "email", "mail")) and recipient
             wants_auto = auto_apply_mode or any(w in low for w in ("apply", "fill", "playwright", "submit"))
@@ -284,8 +290,8 @@ async def execute_universal_agent_chat(
                     body_text=draft["body"],
                     candidate_name=user.full_name or user.email,
                     candidate_email=user.email,
-                    resume_filename=(tailored["tailored_filename"] if tailored else profile.resume_filename),
-                    resume_file_b64=(tailored["tailored_file_b64"] if tailored else profile.resume_file_b64),
+                    resume_filename=chosen_name,
+                    resume_file_b64=chosen_b64,
                 )
                 actions_taken.append({
                     "tool": "send_hr_email",
@@ -304,8 +310,8 @@ async def execute_universal_agent_chat(
                     skills,
                     submit=("submit" in low),
                     user_browserless_secret=browser_secret,
-                    custom_resume_b64=(tailored["tailored_file_b64"] if tailored else None),
-                    custom_resume_filename=(tailored["tailored_filename"] if tailored else None),
+                    custom_resume_b64=chosen_b64,
+                    custom_resume_filename=chosen_name,
                 )
                 actions_taken.append({
                     "tool": "playwright_auto_apply",
@@ -319,7 +325,7 @@ async def execute_universal_agent_chat(
                         company=scraped["company"],
                         apply_url=scraped.get("apply_url") or target_url,
                         platform=str(pw_res.get("platform") or "generic"),
-                        resume_filename=(tailored["tailored_filename"] if tailored else profile.resume_filename),
+                        resume_filename=chosen_name,
                         steps=pw_res.get("steps"),
                     )
                     if receipt.success:
@@ -386,8 +392,9 @@ async def execute_universal_agent_chat(
         except Exception as exc:
             actions_taken.append({"tool": "scrape_job", "status": "warning", "detail": str(exc)[:140]})
 
+        has_master_file = bool(profile.resume_file_b64 and profile.resume_filename)
         tailored = None
-        if (profile.resume_text or "").strip() or skills:
+        if not has_master_file and ((profile.resume_text or "").strip() or skills):
             try:
                 tailored = await tailor_resume_to_jd(
                     user,
@@ -401,8 +408,10 @@ async def execute_universal_agent_chat(
             except Exception as exc:
                 actions_taken.append({"tool": "tailor_resume", "status": "warning", "detail": str(exc)[:120]})
 
-        resume_name = tailored["tailored_filename"] if tailored else profile.resume_filename
-        resume_b64 = tailored["tailored_file_b64"] if tailored else profile.resume_file_b64
+        resume_name = profile.resume_filename if has_master_file else (tailored["tailored_filename"] if tailored else profile.resume_filename)
+        resume_b64 = profile.resume_file_b64 if has_master_file else (tailored["tailored_file_b64"] if tailored else profile.resume_file_b64)
+        if has_master_file:
+            actions_taken.append({"tool": "master_resume", "status": "done", "detail": resume_name})
         reply_lines.append(f"Targeted **{matched_job.title}** at **{matched_job.company}** ({matched_job.primary_source}).")
 
         email_status = "skipped"

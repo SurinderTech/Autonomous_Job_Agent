@@ -199,7 +199,7 @@ function AgentStudioContent() {
       setAutoApplyResult(null);
       setInspected(res);
       setTailored(res.tailored_resume);
-      setAttachmentMode(res.tailored_resume ? "tailored" : "master");
+      setAttachmentMode(res.has_resume_file ? "master" : res.tailored_resume ? "tailored" : "master");
       setEmailSubject(res.email_draft.subject);
       setEmailBody(res.email_draft.body);
       setRecipientEmail(res.job.recruiter_emails[0] || "");
@@ -812,26 +812,26 @@ function AgentStudioContent() {
                     </label>
                     {attachResume && (
                       <div className="flex flex-wrap gap-3 pl-5">
-                        {tailored && (
-                          <label className="flex items-center gap-1.5 text-emerald-300 cursor-pointer">
-                            <input
-                              type="radio"
-                              name="attach_mode"
-                              checked={attachmentMode === "tailored"}
-                              onChange={() => setAttachmentMode("tailored")}
-                            />
-                            JD-Tailored ({tailored.tailored_filename})
-                          </label>
-                        )}
-                        <label className="flex items-center gap-1.5 text-slate-300 cursor-pointer">
+                        <label className="flex items-center gap-1.5 text-emerald-300 cursor-pointer">
                           <input
                             type="radio"
                             name="attach_mode"
                             checked={attachmentMode === "master" || !tailored}
                             onChange={() => setAttachmentMode("master")}
                           />
-                          Master ({inspected.resume_filename || "none uploaded"})
+                          Uploaded Master ({inspected.resume_filename || "none uploaded"})
                         </label>
+                        {tailored && (
+                          <label className="flex items-center gap-1.5 text-slate-300 cursor-pointer">
+                            <input
+                              type="radio"
+                              name="attach_mode"
+                              checked={attachmentMode === "tailored"}
+                              onChange={() => setAttachmentMode("tailored")}
+                            />
+                            Optional AI DOCX ({tailored.tailored_filename})
+                          </label>
+                        )}
                       </div>
                     )}
                   </div>

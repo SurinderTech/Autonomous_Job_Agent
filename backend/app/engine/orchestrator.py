@@ -373,9 +373,18 @@ async def run_orchestrated_auto_applier(
         except Exception as exc:
             steps.append({"stage": "inspect", "status": "warning", "detail": str(exc)[:180]})
 
+        has_master_file = bool(profile.resume_file_b64 and profile.resume_filename)
         tailored_b64: str | None = profile.resume_file_b64
         tailored_name: str | None = profile.resume_filename
-        if (profile.resume_text or "").strip() or skills:
+        if has_master_file:
+            steps.append(
+                {
+                    "stage": "master_resume",
+                    "status": "done",
+                    "detail": f"Using uploaded resume: {tailored_name}",
+                }
+            )
+        elif (profile.resume_text or "").strip() or skills:
             try:
                 tailored = await tailor_resume_to_jd(
                     user,

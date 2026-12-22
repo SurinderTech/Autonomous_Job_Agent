@@ -987,3 +987,98 @@ async def test_profile_and_chat_save_github_linkedin_portfolio_used_in_apply(
         assert fields_by_key["linkedin_url"] == "https://linkedin.com/in/surindertech"
         assert fields_by_key["github_url"] == "https://github.com/SurinderTech"
         assert fields_by_key["portfolio_website"] == "https://surinder.dev"
+
+
+@pytest.mark.asyncio
+async def test_uploaded_master_pdf_is_used_instead_of_generated_docx(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+):
+    import base64
+    import io
+    import json
+    from pypdf import PdfWriter
+    from app.core.config import get_settings
+
+    monkeypatch.setattr("app.engine.matcher._has_configured_llm_key", lambda: False)
+    monkeypatch.setenv("BREVO_API_KEY", "xkeysib-test-key")
+    monkeypatch.setenv("BREVO_SENDER_EMAIL", "alerts@autonomous-job-agent.ai")
+    monkeypatch.setenv("BROWSERLESS_API_KEY", "test_browserless_token_123")
+    get_settings.cache_clear()
+
+    reg = await client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "master_pdf_user@gmail.com",
+            "password": "StrongPassword123",
+            "full_name": "Surinder Kumar",
+        },
+    )
+    assert reg.status_code == 201
+    headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+
+    pdf_buf = io.BytesIO()
+    writer = PdfWriter()
+    writer.add_blank_page(width=612, height=792)
+    writer.write(pdf_buf)
+    pdf_bytes = pdf_buf.getvalue()
+    expected_b64 = base64.b64encode(pdf_bytes).decode("ascii")
+
+    up = await client.post(
+        "/api/v1/profile/resume",
+        headers=headers,
+        files={"file": ("Surinder_Kumar_Master.pdf", pdf_bytes, "application/pdf")},
+        data={"auto_fill": "true"},
+    )
+    assert up.status_code == 200
+    assert up.json()["resume_filename"] == "Surinder_Kumar_Master.pdf"
+
+    brevo_payloads: list[dict] = []
+    browserless_payloads: list[dict] = []
+
+    def _capture_brevo(request):
+        brevo_payloads.append(json.loads(request.content.decode("utf-8")))
+        return Response(201, json={"messageId": "<master-pdf-msg@brevo.test>"})
+
+    def _capture_browserless(request):
+        browserless_payloads.append(json.loads(request.content.decode("utf-8")))
+        return Response(
+            200,
+            json={
+                "finalStatus": "submitted",
+                "steps": [{"step": 1, "action": "upload_resume", "status": "done"}],
+                "screenshotB64": "ZmFrZV9wbmc=",
+            },
+        )
+
+    with respx.mock(assert_all_called=False) as mock:
+        mock.get("https://careers.example.com/role/ai-dev").mock(
+            return_value=Response(
+                200,
+                text=(
+                    "<html><body><h1>AI Engineer</h1>"
+                    "<p>Contact hr@examplecorp.com</p>"
+                    "<form><input name='email' type='email'/><input type='file'/><button type='submit'>Apply</button></form>"
+                    "</body></html>"
+                ),
+            )
+        )
+        mock.post("https://api.brevo.com/v3/smtp/email").mock(side_effect=_capture_brevo)
+        mock.post("https://production-sfo.browserless.io/function").mock(
+            side_effect=_capture_browserless
+        )
+
+        chat_res = await client.post(
+            "/api/v1/agent/chat",
+            headers=headers,
+            json={
+                "message": "Inspect https://careers.example.com/role/ai-dev and email hr@examplecorp.com and submit",
+                "auto_apply_mode": False,
+            },
+        )
+        assert chat_res.status_code == 200
+        # HR email must carry exact uploaded PDF, not a generated .docx
+        assert brevo_payloads[0]["attachment"][0]["name"] == "Surinder_Kumar_Master.pdf"
+        assert brevo_payloads[0]["attachment"][0]["content"] == expected_b64
+        # Playwright /function must upload exact uploaded PDF
+        assert browserless_payloads[0]["context"]["resumeFilename"] == "Surinder_Kumar_Master.pdf"
+        assert browserless_payloads[0]["context"]["resumeB64"] == expected_b64
