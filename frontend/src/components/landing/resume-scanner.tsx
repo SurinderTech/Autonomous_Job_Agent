@@ -298,7 +298,7 @@ export function ResumeScannerSection({ isAuthenticated }: { isAuthenticated: boo
                       Drop your resume here (PDF, DOCX, or TXT)
                     </div>
                     <div className="text-xs text-slate-500">
-                      Stateless instant scan up to 3 MB · Zero data stored until you sign up
+                      Instant, private check — see what recruiters &amp; hiring systems see
                     </div>
                   </div>
                 </div>
@@ -448,14 +448,14 @@ export function ResumeScannerSection({ isAuthenticated }: { isAuthenticated: boo
                   href={isAuthenticated ? "/agent" : "/login?mode=register"}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-[#14181f] px-4 py-2.5 text-xs font-semibold text-white hover:bg-slate-800"
                 >
-                  Save Resume &amp; Match 14 Job Sources
+                  Save Resume &amp; Start Matching Jobs
                   <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
                 <Link
                   href={isAuthenticated ? "/profile" : "/login"}
                   className="text-xs font-semibold text-violet-700 hover:underline"
                 >
-                  Open full ATS &amp; Auto-Apply Studio →
+                  Open full Resume &amp; ATS Studio →
                 </Link>
               </div>
             </div>

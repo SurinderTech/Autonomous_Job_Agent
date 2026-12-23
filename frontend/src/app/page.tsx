@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Activity, ArrowRight, ChevronDown, Github, LayoutDashboard, Menu, X } from "lucide-react";
+import { Activity, ArrowRight, ChevronDown, LayoutDashboard, Menu, X } from "lucide-react";
 import { getAuthToken } from "@/lib/api";
 import { HeroSection } from "@/components/landing/hero-section";
 import { ResumeScannerSection } from "@/components/landing/resume-scanner";
@@ -11,20 +11,20 @@ import { StickyFlipDeck } from "@/components/landing/sticky-flip-deck";
 
 const FAQS = [
   {
-    q: "How does Autonomous_Job_Agent avoid missing roles or spamming my inbox?",
-    a: "Hourly Vercel Schedules and Celery Beat poll ATS boards and global feeds automatically. Every job goes through 3-layer deduplication, hard deterministic filters, and a minimum match threshold with quiet hours, daily rate limits, and expired-job removal.",
+    q: "How does AutoApplyAgent make sure it never applies to the wrong jobs?",
+    a: "You stay in full control of your target roles, experience level, preferred city and distance radius, excluded industries, and minimum match score (such as 70%+). Every listing passes your personal rules before any outreach or application is sent.",
   },
   {
-    q: "Which job boards and search engines are supported?",
-    a: "14 adapters total including 11 zero-API-key sources: Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee, Personio, Remotive, RemoteOK, Arbeitnow, and RSS feeds — plus optional Adzuna, Jooble, and Firecrawl v2.",
+    q: "Can I separate Remote jobs from Nearby Onsite & Hybrid roles?",
+    a: "Yes. Your dashboard separates global Remote opportunities from Nearby Onsite and Hybrid roles within 15–100 km of your city (or anywhere you pick), complete with commute distances and salary highlights.",
   },
   {
-    q: "Where is my data stored?",
-    a: "Everything runs self-hosted on your own PostgreSQL 16 database and Redis broker. Your credentials and API keys remain server-side in .env and are never exposed to NEXT_PUBLIC_* frontend variables.",
+    q: "Will recruiters receive generic spam or an unedited resume?",
+    a: "No. For every matching role, the agent tailors your resume summary and skills to highlight relevant experience, attaches your uploaded master resume, includes your real LinkedIn, GitHub, and portfolio links, and writes a crisp, concise note.",
   },
   {
-    q: "What happens if an AI provider is unavailable or a posting contains prompt injection?",
-    a: "Job descriptions are sanitized with BeautifulSoup and isolated inside <untrusted_job_data> boundaries. If an LLM provider errors or times out, the engine automatically falls back to deterministic weighted scoring.",
+    q: "How do I track where the agent applied and verify everything?",
+    a: "Every submitted email and career-page application is logged in your Activity tracker with status, recipient details, and an instant confirmation copy sent to your own email inbox.",
   },
 ];
 
@@ -49,7 +49,7 @@ export default function LandingPage() {
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-violet-600 to-purple-600 text-white shadow-sm">
               <Activity className="h-4 w-4" />
             </span>
-            <span className="truncate text-xs sm:text-base">Autonomous_Job_Agent</span>
+            <span className="truncate text-sm sm:text-base">AutoApplyAgent</span>
           </a>
 
           <nav className="hidden items-center gap-6 text-xs font-semibold text-slate-600 md:flex">
@@ -57,32 +57,23 @@ export default function LandingPage() {
               Resume Scan
             </a>
             <a href="#walkthrough" className="hover:text-violet-600 transition">
-              Step-by-Step
+              How It Works
             </a>
             <a href="#parser" className="hover:text-violet-600 transition">
-              Live Parser
+              Fit Checker
             </a>
             <a href="#scoring" className="hover:text-violet-600 transition">
-              AI Guard
+              Smart Matching
             </a>
             <a href="#alerts" className="hover:text-violet-600 transition">
               Alerts
             </a>
             <a href="#modes" className="hover:text-violet-600 transition">
-              Flip Cards
+              Features
             </a>
           </nav>
 
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
-            <a
-              href="https://github.com/SurinderTech/Autonomous_Job_Agent"
-              target="_blank"
-              rel="noreferrer"
-              className="hidden items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-slate-300 sm:inline-flex"
-            >
-              <Github className="h-3.5 w-3.5" />
-              GitHub
-            </a>
             {isAuthenticated ? (
               <Link
                 href="/dashboard"
@@ -125,11 +116,11 @@ export default function LandingPage() {
             <nav className="grid grid-cols-2 gap-2 text-xs font-semibold text-slate-700">
               {[
                 { href: "#resume-scan", label: "Resume Scan" },
-                { href: "#walkthrough", label: "Step-by-Step" },
-                { href: "#parser", label: "Live Parser" },
-                { href: "#scoring", label: "AI Guard" },
+                { href: "#walkthrough", label: "How It Works" },
+                { href: "#parser", label: "Fit Checker" },
+                { href: "#scoring", label: "Smart Matching" },
                 { href: "#alerts", label: "Alerts" },
-                { href: "#modes", label: "Flip Cards" },
+                { href: "#modes", label: "Features" },
               ].map((lnk) => (
                 <a
                   key={lnk.href}
@@ -146,27 +137,27 @@ export default function LandingPage() {
       </header>
 
       <main>
-        {/* 1. LiftmyCV-style Hero + Live Stream + Marquee */}
+        {/* Hero + Live Activity Stream */}
         <HeroSection isAuthenticated={isAuthenticated} />
 
-        {/* 1.5 Interactive Glowing ATS Resume Scanner Showcase */}
+        {/* Interactive ATS Resume Scanner */}
         <ResumeScannerSection isAuthenticated={isAuthenticated} />
 
-        {/* 2. JobRadar-style Step-by-Step Scroll Walkthrough + Dark Pipeline */}
+        {/* Product Walkthrough */}
         <ScrollWalkthrough />
 
-        {/* 3. LiftmyCV-style Sticky Scrolling Flip-Card Deck */}
+        {/* 5-Stage Flip Deck */}
         <StickyFlipDeck isAuthenticated={isAuthenticated} />
 
-        {/* 4. FAQ Accordion */}
+        {/* FAQ Accordion */}
         <section className="border-t border-slate-200/80 bg-slate-50 py-16 text-slate-900">
           <div className="mx-auto max-w-3xl px-4 sm:px-6 lg:px-8">
             <div className="text-center">
               <div className="text-xs font-bold uppercase tracking-widest text-violet-600">
-                Architecture &amp; FAQ
+                Frequently Asked Questions
               </div>
               <h2 className="mt-2 text-3xl font-bold tracking-tight text-[#14181f]">
-                Common questions, answered
+                Everything you need to know
               </h2>
             </div>
 
@@ -203,13 +194,13 @@ export default function LandingPage() {
         </section>
       </main>
 
-      {/* Footer with subtle faded wordmark */}
+      {/* Clean Brand Footer */}
       <footer className="border-t border-slate-200 bg-white pt-12 pb-6 text-slate-600 overflow-hidden">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="flex flex-wrap items-center justify-between gap-4 text-xs">
             <div className="flex items-center gap-2 font-semibold text-slate-800">
               <Activity className="h-4 w-4 text-violet-600" />
-              Autonomous_Job_Agent · Discover &amp; Notify V1
+              AutoApplyAgent · Find, Tailor &amp; Apply Automatically
             </div>
             <div className="flex flex-wrap items-center gap-5">
               <Link href="/dashboard" className="hover:text-violet-600">
@@ -218,11 +209,11 @@ export default function LandingPage() {
               <Link href="/jobs" className="hover:text-violet-600">
                 Jobs
               </Link>
-              <Link href="/sources" className="hover:text-violet-600">
-                Sources
+              <Link href="/profile" className="hover:text-violet-600">
+                ATS Scanner
               </Link>
-              <Link href="/notifications" className="hover:text-violet-600">
-                Alerts
+              <Link href="/applications" className="hover:text-violet-600">
+                Applications
               </Link>
               <Link href="/login" className="hover:text-violet-600">
                 Sign In
@@ -230,8 +221,8 @@ export default function LandingPage() {
             </div>
           </div>
 
-          <div className="mt-10 select-none text-center text-[clamp(1.35rem,6.4vw,6rem)] font-black leading-none tracking-tighter text-violet-100">
-            AUTONOMOUS_JOB_AGENT
+          <div className="mt-10 select-none text-center text-[clamp(1.6rem,7.2vw,6.4rem)] font-black leading-none tracking-tighter text-violet-100">
+            AUTOAPPLYAGENT
           </div>
         </div>
       </footer>

@@ -6,9 +6,10 @@ import {
   ArrowRight,
   Bell,
   Check,
-  Cpu,
-  Database,
+  Compass,
+  FileCheck2,
   Filter,
+  MapPin,
   Radar,
   ShieldCheck,
   Sparkles,
@@ -122,20 +123,20 @@ export function StickyFlipDeck({ isAuthenticated }: { isAuthenticated: boolean }
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-2xl text-center">
           <div className="inline-flex items-center gap-2 rounded-full border border-violet-200 bg-violet-50 px-3.5 py-1 text-xs font-bold text-violet-700">
-            Scroll-Stacking Workflow Deck
+            Built Around Your Goals
           </div>
           <h2 className="mt-3 text-3xl font-bold tracking-tight text-[#14181f] sm:text-4xl lg:text-5xl">
-            Five autonomous stages working in one loop
+            Five steps to stress-free job hunting
           </h2>
           <p className="mt-3 text-base text-slate-600">
-            Scroll down to flip through each stage of the Autonomous_Job_Agent engine—from
-            multi-source crawling to instant WhatsApp &amp; Email alerts.
+            Scroll through how AutoApplyAgent turns hours of daily searching, editing, and form
+            filling into effortless momentum.
           </p>
         </div>
 
-        {/* Sticky Flip Deck Container (no overflow-hidden so position: sticky works cleanly) */}
+        {/* Sticky Flip Deck Container */}
         <div className="relative mt-12 md:mt-16">
-          {/* CARD 1: STAGE 01 — 10-Source Discovery */}
+          {/* CARD 1: Always-On Discovery */}
           <div
             ref={(el) => {
               slotRefs.current[0] = el;
@@ -151,24 +152,24 @@ export function StickyFlipDeck({ isAuthenticated }: { isAuthenticated: boolean }
               <div className="grid grid-cols-1 items-center gap-4 md:grid-cols-2 md:gap-10">
                 <div className="relative z-10 min-w-0 space-y-2.5 md:space-y-4">
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1 text-xs font-bold tracking-wide text-amber-800 shadow-xs">
-                    <Radar className="h-3.5 w-3.5" /> STAGE 01
+                    <Radar className="h-3.5 w-3.5" /> 01 · ALWAYS-ON DISCOVERY
                   </span>
                   <h3 className="text-xl sm:text-2xl font-bold tracking-tight text-[#14181f] md:text-4xl">
-                    Non-stop 10-source discovery
+                    Never miss a fresh opening again
                   </h3>
                   <p className="max-w-md text-xs sm:text-sm md:text-base leading-relaxed text-[#14181f]/75">
-                    Attach company slugs, RSS feeds, Adzuna queries, or Firecrawl v2 career URLs.
-                    Celery Beat polls every source on schedule without manual refreshing.
+                    Stop juggling 10 job tabs every morning. Your agent continuously watches direct
+                    company career pages and global boards so you are among the first to apply.
                   </p>
                   <ul className="space-y-2 pt-1 text-sm font-medium text-slate-800">
                     <li className="flex items-center gap-2">
-                      <Check className="h-4 w-4 text-amber-700" /> Greenhouse, Lever, Ashby, SmartRecruiters, Workable
+                      <Check className="h-4 w-4 text-amber-700" /> Direct company boards &amp; startup hiring pages
                     </li>
                     <li className="flex items-center gap-2">
-                      <Check className="h-4 w-4 text-amber-700" /> Adzuna, Jooble, Arbeitnow &amp; RSS job feeds
+                      <Check className="h-4 w-4 text-amber-700" /> Global remote feeds + local city openings
                     </li>
                     <li className="flex items-center gap-2">
-                      <Check className="h-4 w-4 text-amber-700" /> Firecrawl v2 URL scraper &amp; live web search
+                      <Check className="h-4 w-4 text-amber-700" /> Paste any LinkedIn or career link to apply immediately
                     </li>
                   </ul>
                 </div>
@@ -176,14 +177,14 @@ export function StickyFlipDeck({ isAuthenticated }: { isAuthenticated: boolean }
                 <div className="relative">
                   <div className="pointer-events-none absolute -inset-4 rounded-[2rem] bg-dots-purple opacity-50" />
                   <div className="animate-float-bob relative -top-2 ml-auto mb-2 w-fit rounded-full border border-amber-300 bg-white px-3 py-1 text-[11px] font-bold text-amber-900 shadow-md">
-                    Polling every 3m / 15m
+                    Fresh roles synced hourly
                   </div>
                   <div className="relative rounded-2xl border border-amber-200/90 bg-white p-5 shadow-xl space-y-3">
                     {[
-                      { name: "Greenhouse ATS", badge: "3m", status: "14 jobs fetched" },
-                      { name: "Ashby ATS", badge: "3m", status: "9 jobs fetched" },
-                      { name: "Firecrawl v2 Search", badge: "15m", status: "12 web matches" },
-                      { name: "Arbeitnow Feed", badge: "10m", status: "53 live roles" },
+                      { name: "Company Career Pages", badge: "Direct", status: "14 matching roles" },
+                      { name: "Startup Hiring Boards", badge: "Fast", status: "9 new today" },
+                      { name: "Global Remote Feeds", badge: "Remote", status: "53 live roles" },
+                      { name: "Nearby City Hubs", badge: "Local", status: "Within 30 km" },
                     ].map((row) => (
                       <div
                         key={row.name}
@@ -195,7 +196,7 @@ export function StickyFlipDeck({ isAuthenticated }: { isAuthenticated: boolean }
                         </div>
                         <div className="flex items-center gap-2">
                           <span className="text-slate-500">{row.status}</span>
-                          <span className="rounded-md bg-amber-100 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-900">
+                          <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">
                             {row.badge}
                           </span>
                         </div>
@@ -207,7 +208,7 @@ export function StickyFlipDeck({ isAuthenticated }: { isAuthenticated: boolean }
             </div>
           </div>
 
-          {/* CARD 2: STAGE 02 — 3-Layer Deduplication */}
+          {/* CARD 2: Remote vs Nearby Onsite */}
           <div
             ref={(el) => {
               slotRefs.current[1] = el;
@@ -223,25 +224,25 @@ export function StickyFlipDeck({ isAuthenticated }: { isAuthenticated: boolean }
               <div className="grid grid-cols-1 items-center gap-4 md:grid-cols-2 md:gap-10">
                 <div className="relative z-10 min-w-0 space-y-2.5 md:space-y-4">
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1 text-xs font-bold tracking-wide text-violet-800 shadow-xs">
-                    <Database className="h-3.5 w-3.5" /> STAGE 02
+                    <Compass className="h-3.5 w-3.5" /> 02 · REMOTE + NEARBY SPLIT
                   </span>
                   <h3 className="text-xl sm:text-2xl font-bold tracking-tight text-[#14181f] md:text-4xl">
-                    3-layer job deduplication
+                    Remote freedom or close to home — clearly separated
                   </h3>
                   <p className="max-w-md text-xs sm:text-sm md:text-base leading-relaxed text-[#14181f]/75">
-                    The same role often appears on Greenhouse, Adzuna, and Firecrawl at once.
-                    Our deduplicator merges cross-posts into one canonical job while preserving
-                    every source link.
+                    Pick your exact target roles, choose your city with one click, set a 15–100 km
+                    commute radius, and browse Remote opportunities side-by-side with Nearby
+                    Onsite roles.
                   </p>
                   <ul className="space-y-2 pt-1 text-sm font-medium text-slate-800">
                     <li className="flex items-center gap-2">
-                      <Check className="h-4 w-4 text-violet-700" /> Strips tracking params (`utm_*`, `ref`) before URL matching
+                      <Check className="h-4 w-4 text-violet-700" /> Dedicated Remote Jobs panel vs. Nearby Onsite panel
                     </li>
                     <li className="flex items-center gap-2">
-                      <Check className="h-4 w-4 text-violet-700" /> SHA-256 canonical hash on normalized company + title + location
+                      <Check className="h-4 w-4 text-violet-700" /> Live commute distance tags on nearby opportunities
                     </li>
                     <li className="flex items-center gap-2">
-                      <Check className="h-4 w-4 text-violet-700" /> RapidFuzz fuzzy similarity (88% company · 90% title)
+                      <Check className="h-4 w-4 text-violet-700" /> Duplicate postings merged into one clean card
                     </li>
                   </ul>
                 </div>
@@ -250,22 +251,24 @@ export function StickyFlipDeck({ isAuthenticated }: { isAuthenticated: boolean }
                   <div className="pointer-events-none absolute -inset-4 rounded-[2rem] bg-dots-purple opacity-50" />
                   <div className="relative rounded-2xl border border-violet-200 bg-white p-5 shadow-xl space-y-3 text-xs">
                     <div className="flex items-center justify-between text-[11px] font-bold text-violet-700">
-                      <span>3 Raw Sources → 1 Canonical Job</span>
-                      <span className="rounded-full bg-violet-100 px-2.5 py-0.5">Merged</span>
+                      <span>Dual Feed · Zero Duplicate Clutter</span>
+                      <span className="rounded-full bg-violet-100 px-2.5 py-0.5">Smart Split</span>
                     </div>
                     <div className="space-y-2">
-                      <div className="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-slate-600">
-                        <span className="font-bold text-slate-800">Greenhouse:</span> Python Developer Intern (Example Tech)
+                      <div className="rounded-lg border border-sky-100 bg-sky-50/70 px-3 py-2.5 text-slate-700">
+                        <span className="font-bold text-sky-900">Remote:</span> AI Engineer · Work from anywhere · 94% match
                       </div>
-                      <div className="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-slate-600">
-                        <span className="font-bold text-slate-800">Adzuna:</span> Python Developer Intern (`?ref=adzuna` stripped)
-                      </div>
-                      <div className="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-slate-600">
-                        <span className="font-bold text-slate-800">Firecrawl:</span> Python Developer Intern! (Example Tech Pvt)
+                      <div className="rounded-lg border border-cyan-100 bg-cyan-50/70 px-3 py-2.5 text-slate-700 flex items-center justify-between">
+                        <span>
+                          <span className="font-bold text-cyan-900">Nearby:</span> Full-Stack Developer · Mohali
+                        </span>
+                        <span className="inline-flex items-center gap-1 font-semibold text-cyan-800">
+                          <MapPin className="h-3 w-3" /> 8 km
+                        </span>
                       </div>
                     </div>
                     <div className="rounded-xl border border-violet-200 bg-violet-50/70 p-3 font-medium text-violet-900">
-                      ✓ Kept 1 canonical record · Enriched missing skills (`PostgreSQL`, `Docker`)
+                      ✓ Automatically respects your role, experience, salary &amp; distance preferences
                     </div>
                   </div>
                 </div>
@@ -273,7 +276,7 @@ export function StickyFlipDeck({ isAuthenticated }: { isAuthenticated: boolean }
             </div>
           </div>
 
-          {/* CARD 3: STAGE 03 — Zero-AI Deterministic Filter */}
+          {/* CARD 3: Smart Personal Filters */}
           <div
             ref={(el) => {
               slotRefs.current[2] = el;
@@ -289,24 +292,24 @@ export function StickyFlipDeck({ isAuthenticated }: { isAuthenticated: boolean }
               <div className="grid grid-cols-1 items-center gap-4 md:grid-cols-2 md:gap-10">
                 <div className="relative z-10 min-w-0 space-y-2.5 md:space-y-4">
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1 text-xs font-bold tracking-wide text-emerald-800 shadow-xs">
-                    <Filter className="h-3.5 w-3.5" /> STAGE 03
+                    <Filter className="h-3.5 w-3.5" /> 03 · PRECISION TARGETING
                   </span>
                   <h3 className="text-xl sm:text-2xl font-bold tracking-tight text-[#14181f] md:text-4xl">
-                    Zero-AI deterministic pre-filter
+                    Skip the noise, focus on roles you can win
                   </h3>
                   <p className="max-w-md text-xs sm:text-sm md:text-base leading-relaxed text-[#14181f]/75">
-                    Stop paying AI tokens to evaluate irrelevant roles. Hard deterministic gates
-                    reject excluded titles, wrong locations, and senior experience floors first.
+                    Why scroll through hundreds of mismatched posts? Set your rules once and let
+                    your agent automatically skip senior-only, wrong-city, or off-track roles.
                   </p>
                   <ul className="space-y-2 pt-1 text-sm font-medium text-slate-800">
                     <li className="flex items-center gap-2">
-                      <Check className="h-4 w-4 text-emerald-700" /> Excluded role keyword guard (e.g., Sales, Recruiter)
+                      <Check className="h-4 w-4 text-emerald-700" /> Target role chips + excluded keyword protection
                     </li>
                     <li className="flex items-center gap-2">
-                      <Check className="h-4 w-4 text-emerald-700" /> Experience ceiling enforcement (`max_experience_years`)
+                      <Check className="h-4 w-4 text-emerald-700" /> Experience ceiling &amp; employment type toggles
                     </li>
                     <li className="flex items-center gap-2">
-                      <Check className="h-4 w-4 text-emerald-700" /> Workplace &amp; employment type matching
+                      <Check className="h-4 w-4 text-emerald-700" /> Auto-apply threshold (e.g. only 70%+ matches)
                     </li>
                   </ul>
                 </div>
@@ -314,12 +317,12 @@ export function StickyFlipDeck({ isAuthenticated }: { isAuthenticated: boolean }
                 <div className="relative">
                   <div className="pointer-events-none absolute -inset-4 rounded-[2rem] bg-dots-purple opacity-45" />
                   <div className="relative rounded-2xl border border-emerald-200 bg-white p-5 shadow-xl space-y-2.5 text-xs">
-                    <div className="font-bold text-slate-800 pb-1">Hard Filter Gate Checks</div>
+                    <div className="font-bold text-slate-800 pb-1">Your Personal Guardrails</div>
                     {[
-                      { check: "Excluded role keywords", result: "Passed", ok: true },
-                      { check: "Experience <= 2.0 yrs ceiling", result: "Passed (0–1 yr)", ok: true },
-                      { check: "Workplace: remote / hybrid", result: "Passed (hybrid)", ok: true },
-                      { check: "Staff Architect (8+ yrs)", result: "Blocked · $0 LLM cost", ok: false },
+                      { check: "Target Role: AI / Full-Stack", result: "Matched", ok: true },
+                      { check: "Experience <= 2 years", result: "Eligible", ok: true },
+                      { check: "Location within 30 km or Remote", result: "Included", ok: true },
+                      { check: "Senior / Staff Role (8+ yrs)", result: "Skipped Automatically", ok: false },
                     ].map((row) => (
                       <div
                         key={row.check}
@@ -339,7 +342,7 @@ export function StickyFlipDeck({ isAuthenticated }: { isAuthenticated: boolean }
             </div>
           </div>
 
-          {/* CARD 4: STAGE 04 — Hybrid AI + Weighted Match Engine */}
+          {/* CARD 4: Tailored Resume & Recruiter Outreach */}
           <div
             ref={(el) => {
               slotRefs.current[3] = el;
@@ -355,25 +358,25 @@ export function StickyFlipDeck({ isAuthenticated }: { isAuthenticated: boolean }
               <div className="grid grid-cols-1 items-center gap-4 md:grid-cols-2 md:gap-10">
                 <div className="relative z-10 min-w-0 space-y-2.5 md:space-y-4">
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1 text-xs font-bold tracking-wide text-sky-800 shadow-xs">
-                    <Cpu className="h-3.5 w-3.5" /> STAGE 04
+                    <FileCheck2 className="h-3.5 w-3.5" /> 04 · TAILORED APPLICATIONS
                   </span>
                   <h3 className="text-xl sm:text-2xl font-bold tracking-tight text-[#14181f] md:text-4xl">
-                    Hybrid AI + weighted scoring
+                    Every application feels hand-crafted
                   </h3>
                   <p className="max-w-md text-xs sm:text-sm md:text-base leading-relaxed text-[#14181f]/75">
-                    Every qualifying role is scored across 6 configurable weights using LiteLLM
-                    (OpenRouter, Groq, or Gemini) with automatic deterministic fallback if a
-                    provider is offline.
+                    Generic blasts get ignored. For every qualifying job, your agent optimizes your
+                    resume keywords to pass recruiter ATS screens and writes crisp, human outreach
+                    with your real links.
                   </p>
                   <ul className="space-y-2 pt-1 text-sm font-medium text-slate-800">
                     <li className="flex items-center gap-2">
-                      <Check className="h-4 w-4 text-sky-700" /> Customizable weights across 6 match dimensions
+                      <Check className="h-4 w-4 text-sky-700" /> Always attaches your real master resume
                     </li>
                     <li className="flex items-center gap-2">
-                      <Check className="h-4 w-4 text-sky-700" /> Matched &amp; missing skills extracted transparently
+                      <Check className="h-4 w-4 text-sky-700" /> Highlights matched skills &amp; project proof points
                     </li>
                     <li className="flex items-center gap-2">
-                      <Check className="h-4 w-4 text-sky-700" /> Bullet-point explanations for every recommendation
+                      <Check className="h-4 w-4 text-sky-700" /> Clean, short recruiter emails — zero placeholders
                     </li>
                   </ul>
                 </div>
@@ -382,19 +385,19 @@ export function StickyFlipDeck({ isAuthenticated }: { isAuthenticated: boolean }
                   <div className="pointer-events-none absolute -inset-4 rounded-[2rem] bg-dots-purple opacity-45" />
                   <div className="relative rounded-2xl border border-sky-200 bg-white p-5 shadow-xl space-y-3 text-xs">
                     <div className="flex items-center justify-between">
-                      <span className="font-bold text-slate-900">Weighted Score Breakdown</span>
+                      <span className="font-bold text-slate-900">Your Fit Breakdown</span>
                       <span className="rounded-full bg-sky-100 px-2.5 py-0.5 font-bold text-sky-800">
                         92 / 100
                       </span>
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       {[
-                        ["Skills (30%)", "29.0"],
-                        ["Role Fit (25%)", "24.0"],
-                        ["Experience (15%)", "15.0"],
-                        ["Location (15%)", "15.0"],
-                        ["Education (10%)", "5.0"],
-                        ["Salary (5%)", "4.0"],
+                        ["Skills Overlap", "96%"],
+                        ["Role Fit", "95%"],
+                        ["Experience Match", "100%"],
+                        ["Location Match", "100%"],
+                        ["Resume ATS", "91/100"],
+                        ["Readiness", "Ready"],
                       ].map(([label, val]) => (
                         <div
                           key={label}
@@ -406,7 +409,7 @@ export function StickyFlipDeck({ isAuthenticated }: { isAuthenticated: boolean }
                       ))}
                     </div>
                     <div className="rounded-xl bg-sky-50 px-3 py-2 text-sky-900 font-medium">
-                      Recommendation: <strong>strong_match</strong> · `openrouter/openai/gpt-4o-mini`
+                      Status: <strong>Strong Match</strong> · Tailored resume + recruiter note ready
                     </div>
                   </div>
                 </div>
@@ -414,7 +417,7 @@ export function StickyFlipDeck({ isAuthenticated }: { isAuthenticated: boolean }
             </div>
           </div>
 
-          {/* CARD 5: STAGE 05 — Instant WhatsApp & Email Alerts */}
+          {/* CARD 5: Auto-Apply & Inbox Proof */}
           <div
             ref={(el) => {
               slotRefs.current[4] = el;
@@ -430,24 +433,25 @@ export function StickyFlipDeck({ isAuthenticated }: { isAuthenticated: boolean }
               <div className="grid grid-cols-1 items-center gap-4 md:grid-cols-2 md:gap-10">
                 <div className="relative z-10 min-w-0 space-y-2.5 md:space-y-4">
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1 text-xs font-bold tracking-wide text-rose-800 shadow-xs">
-                    <Bell className="h-3.5 w-3.5" /> STAGE 05
+                    <Bell className="h-3.5 w-3.5" /> 05 · AUTO-APPLY &amp; RECEIPTS
                   </span>
                   <h3 className="text-xl sm:text-2xl font-bold tracking-tight text-[#14181f] md:text-4xl">
-                    Instant alerts with zero spam
+                    Every application tracked &amp; verified in your inbox
                   </h3>
                   <p className="max-w-md text-xs sm:text-sm md:text-base leading-relaxed text-[#14181f]/75">
-                    Be first to apply when a high-fit listing drops. Configure your minimum
-                    score, daily alert cap, quiet hours, and automatic Brevo email fallback.
+                    Never wonder where your agent applied. Every email outreach and career-page
+                    submission is logged in your tracker and confirmed right inside your personal
+                    email inbox.
                   </p>
                   <ul className="space-y-2 pt-1 text-sm font-medium text-slate-800">
                     <li className="flex items-center gap-2">
-                      <Check className="h-4 w-4 text-rose-700" /> Meta WhatsApp Cloud API + Brevo WhatsApp/Email
+                      <Check className="h-4 w-4 text-rose-700" /> Instant Email &amp; WhatsApp job alerts
                     </li>
                     <li className="flex items-center gap-2">
-                      <Check className="h-4 w-4 text-rose-700" /> Per-channel idempotency prevents duplicate pings
+                      <Check className="h-4 w-4 text-rose-700" /> Copy of every recruiter email sent to your inbox
                     </li>
                     <li className="flex items-center gap-2">
-                      <Check className="h-4 w-4 text-rose-700" /> Full delivery &amp; latency audit log in dashboard
+                      <Check className="h-4 w-4 text-rose-700" /> Full application history with status &amp; notes
                     </li>
                   </ul>
                 </div>
@@ -456,23 +460,23 @@ export function StickyFlipDeck({ isAuthenticated }: { isAuthenticated: boolean }
                   <div className="pointer-events-none absolute -inset-4 rounded-[2rem] bg-dots-purple opacity-45" />
                   <div className="relative rounded-2xl border border-rose-200 bg-white p-5 shadow-xl space-y-3 text-xs">
                     <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                      <span className="font-bold text-slate-900">Alert Dispatcher Controls</span>
+                      <span className="font-bold text-slate-900">Safety &amp; Control Settings</span>
                       <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
-                        <ShieldCheck className="h-3.5 w-3.5" /> Protected
+                        <ShieldCheck className="h-3.5 w-3.5" /> You&apos;re in Control
                       </span>
                     </div>
                     {[
-                      ["Min Match Score", "75%"],
-                      ["Daily Alert Limit", "15 / 24h"],
+                      ["Auto-Apply Threshold", "70%+ Match"],
+                      ["Daily Outreach Cap", "Smart Pacing"],
                       ["Quiet Hours", "23:00 – 07:00"],
-                      ["WhatsApp → Email Fallback", "Enabled"],
+                      ["Inbox Confirmation Receipt", "Always On"],
                     ].map(([k, v]) => (
                       <div
                         key={k}
                         className="flex items-center justify-between rounded-xl bg-rose-50/60 px-3.5 py-2.5"
                       >
                         <span className="text-slate-700 font-medium">{k}</span>
-                        <span className="font-mono font-bold text-rose-900">{v}</span>
+                        <span className="font-semibold text-rose-900">{v}</span>
                       </div>
                     ))}
                   </div>
@@ -500,18 +504,18 @@ export function StickyFlipDeck({ isAuthenticated }: { isAuthenticated: boolean }
                   <Sparkles className="h-7 w-7 text-white" />
                 </div>
                 <h3 className="text-3xl font-bold tracking-tight md:text-5xl">
-                  Put your job discovery on autopilot today
+                  Let your career agent handle the search while you prepare to interview
                 </h3>
                 <p className="text-base text-violet-100 md:text-lg">
-                  Your PostgreSQL database, Celery Beat workers, Firecrawl v2 search, and
-                  OpenRouter + Brevo + WhatsApp pipeline are ready to go.
+                  Upload your resume, choose your target roles and city, and let AutoApplyAgent find
+                  and apply to your best opportunities around the clock.
                 </p>
                 <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
                   <Link
                     href={isAuthenticated ? "/dashboard" : "/login?mode=register"}
                     className="inline-flex h-12 items-center gap-2 rounded-xl bg-white px-7 text-sm font-bold text-slate-900 shadow-xl transition hover:bg-slate-100"
                   >
-                    {isAuthenticated ? "Go to Workspace" : "Create Free Account"}
+                    {isAuthenticated ? "Open Your Dashboard" : "Create Free Account"}
                     <ArrowRight className="h-4 w-4" />
                   </Link>
                   <Link
