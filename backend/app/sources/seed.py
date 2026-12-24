@@ -17,6 +17,7 @@ DEFAULT_SOURCES = [
     ("RSS Job Feeds", "rss", "rss", 600),
     ("Adzuna Search", "adzuna", "aggregator", 900),
     ("Jooble Search", "jooble", "aggregator", 900),
+    ("Google Jobs (SerpAPI)", "google_jobs", "search", 900),
     ("Firecrawl Career Scraper", "firecrawl", "search", 900),
 ]
 

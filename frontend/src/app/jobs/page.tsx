@@ -25,6 +25,7 @@ export default function DiscoverJobsPage() {
   const [locationFilter, setLocationFilter] = useState("");
   const [radiusKm, setRadiusKm] = useState("30");
   const [employmentType, setEmploymentType] = useState("");
+  const [intelligentOnly, setIntelligentOnly] = useState(true);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -48,6 +49,7 @@ export default function DiscoverJobsPage() {
       locationFilter,
       radiusKm,
       employmentType,
+      intelligentOnly,
     ],
     queryFn: () => {
       const params = new URLSearchParams();
@@ -59,6 +61,7 @@ export default function DiscoverJobsPage() {
         params.set("radius_km", radiusKm);
       }
       if (employmentType) params.set("employment_type", employmentType);
+      params.set("intelligent_only", intelligentOnly ? "true" : "false");
       params.set("limit", "100");
       return apiFetch<JobSummary[]>(`/jobs?${params.toString()}`);
     },
@@ -178,6 +181,15 @@ export default function DiscoverJobsPage() {
           <option value="70">Score 70+ (Auto-apply)</option>
           <option value="80">Score 80+ (Top)</option>
         </select>
+        <label className="sm:col-span-2 lg:col-span-5 inline-flex cursor-pointer items-center gap-2 text-xs text-sky-300">
+          <input
+            type="checkbox"
+            checked={intelligentOnly}
+            onChange={(e) => setIntelligentOnly(e.target.checked)}
+            className="rounded border-slate-700 bg-slate-900 text-sky-500"
+          />
+          Resume &amp; Role AI Filter ON (hide unrelated / senior roles that don&apos;t match your profile)
+        </label>
       </Card>
 
       {isLoading ? (

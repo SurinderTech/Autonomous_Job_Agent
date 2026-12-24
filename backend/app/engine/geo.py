@@ -307,3 +307,58 @@ def get_job_map_point(
         "delta_lon": round(d_lon, 4),
         "distance_km": dist,
     }
+
+
+def infer_country_code(location_text: str | None) -> str:
+    """Infer ISO-3166-1 alpha-2 country code from city/region text (defaults to 'in' for Indian hubs, else 'us')."""
+    if not location_text:
+        return "in"
+    low = location_text.strip().lower()
+    if any(tok in low for tok in INDIA_REGION_TOKENS):
+        return "in"
+    if any(tok in low for tok in ("uk", "united kingdom", "london", "manchester")):
+        return "gb"
+    if any(tok in low for tok in ("canada", "toronto", "vancouver", "montreal")):
+        return "ca"
+    if any(tok in low for tok in ("germany", "berlin", "munich", "frankfurt")):
+        return "de"
+    if any(tok in low for tok in ("singapore",)):
+        return "sg"
+    if any(tok in low for tok in ("australia", "sydney", "melbourne")):
+        return "au"
+    if any(tok in low for tok in ("uae", "dubai", "abu dhabi")):
+        return "ae"
+    if any(tok in low for tok in ("netherlands", "amsterdam")):
+        return "nl"
+    return "us"
+
+
+def get_nearby_search_cities(anchor_location: str | None, radius_km: int = 30) -> list[str]:
+    """Return the anchor city plus adjacent metro cities within radius_km for broader local search."""
+    if not anchor_location or not anchor_location.strip():
+        return []
+    cleaned = anchor_location.strip()
+    if cleaned.lower() in {"remote", "anywhere", "worldwide"}:
+        return []
+    resolved = resolve_city_coordinates(cleaned)
+    results: list[str] = [cleaned]
+    if not resolved or radius_km <= 0:
+        return results
+
+    anchor_label, a_lat, a_lon = resolved
+    if anchor_label.lower() != cleaned.lower() and anchor_label not in results:
+        results[0] = anchor_label
+
+    nearby_with_dist: list[tuple[float, str]] = []
+    for label, h_lat, h_lon, _ in CITY_HUBS:
+        if label == anchor_label or label.startswith("Punjab,") or label == "Delhi NCR":
+            continue
+        dist = haversine_km(a_lat, a_lon, h_lat, h_lon)
+        if 0 < dist <= float(max(radius_km, 25)):
+            nearby_with_dist.append((dist, label))
+    nearby_with_dist.sort(key=lambda pair: pair[0])
+    for _, label in nearby_with_dist[:2]:
+        if label not in results:
+            results.append(label)
+    return results
+

@@ -383,6 +383,7 @@ export function SmartJobSplit({
   const [minScore, setMinScore] = useState<number>(0);
   const [recentDays, setRecentDays] = useState<string>("");
   const [hasSalaryOnly, setHasSalaryOnly] = useState(false);
+  const [intelligentOnly, setIntelligentOnly] = useState(true);
   const [strictRoleFilter, setStrictRoleFilter] = useState(false);
   const [autoApplyEnabled, setAutoApplyEnabled] = useState(true);
   const [autoApplyMinScore, setAutoApplyMinScore] = useState(70);
@@ -421,9 +422,10 @@ export function SmartJobSplit({
     if (cityAnchor.trim()) params.set("location", cityAnchor.trim());
     params.set("radius_km", String(radiusKm));
     params.set("workplace_mode", workplaceMode);
-    if (strictRoleFilter && targetRoles.length > 0) {
+    params.set("intelligent_only", intelligentOnly ? "true" : "false");
+    if (targetRoles.length > 0) {
       params.set("role", targetRoles.join(","));
-      params.set("strict_roles", "true");
+      if (strictRoleFilter) params.set("strict_roles", "true");
     }
     if (employmentTypes.length > 0) {
       params.set("employment_type", employmentTypes.join(","));
@@ -446,6 +448,7 @@ export function SmartJobSplit({
     cityAnchor,
     radiusKm,
     workplaceMode,
+    intelligentOnly,
     strictRoleFilter,
     targetRoles,
     employmentTypes,
@@ -644,16 +647,32 @@ export function SmartJobSplit({
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-200">
               <Briefcase className="h-3.5 w-3.5 text-sky-400" />
               Target Roles for Your Agent
+              {splitData?.filtered_irrelevant_count ? (
+                <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
+                  Hidden {splitData.filtered_irrelevant_count} unrelated jobs
+                </span>
+              ) : null}
             </span>
-            <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-400">
-              <input
-                type="checkbox"
-                checked={strictRoleFilter}
-                onChange={(e) => setStrictRoleFilter(e.target.checked)}
-                className="rounded border-slate-700 bg-slate-900 text-sky-500"
-              />
-              Strict match only ({strictRoleFilter ? "Filtered" : "Smart rank"})
-            </label>
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-sky-300">
+                <input
+                  type="checkbox"
+                  checked={intelligentOnly}
+                  onChange={(e) => setIntelligentOnly(e.target.checked)}
+                  className="rounded border-slate-700 bg-slate-900 text-sky-500"
+                />
+                Resume &amp; Role AI Filter
+              </label>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-400">
+                <input
+                  type="checkbox"
+                  checked={strictRoleFilter}
+                  onChange={(e) => setStrictRoleFilter(e.target.checked)}
+                  className="rounded border-slate-700 bg-slate-900 text-sky-500"
+                />
+                Exact title keywords only
+              </label>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">

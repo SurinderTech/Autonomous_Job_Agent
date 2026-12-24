@@ -11,9 +11,15 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
+from app.engine.geo import get_nearby_search_cities
 from app.engine.matcher import _resolve_llm_api_key
-from app.engine.pipeline import run_source_crawl
+from app.engine.pipeline import process_normalized_jobs_for_users, run_source_crawl
 from app.engine.resume_parser import extract_profile_insights, extract_skills_from_text
+from app.engine.role_intelligence import (
+    evaluate_job_role_alignment,
+    extract_candidate_career_intent,
+    judge_jobs_batch_with_llm,
+)
 from app.engine.url_security import UnsafeURLError, sanitize_untrusted_job_text, validate_external_url
 from app.models.entities import (
     AgentActionLog,
@@ -26,6 +32,8 @@ from app.models.entities import (
     SourceMonitor,
     User,
 )
+from app.sources.registry import get_source_adapter
+from app.sources.seed import seed_default_sources
 
 EMAIL_REGEX = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
 IGNORED_EMAIL_DOMAINS = ("example.com", "sentry.io", "w3.org", "schema.org", "wixpress.com")
@@ -549,72 +557,125 @@ async def run_autonomous_discovery(
     location: str | None = None,
     source_adapters: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Start the autonomous agent right away across active sources and preferences."""
+    """
+    Start intelligent, resume-aware autonomous discovery across local onsite/hybrid
+    search engines (Google Jobs, Adzuna, Jooble, Firecrawl) and global/ATS sources.
+    """
+    await seed_default_sources(db)
+
+    profile = await db.scalar(
+        select(CandidateProfile).where(CandidateProfile.user_id == user.id)
+    )
+    skills = list(
+        (await db.scalars(select(CandidateSkill).where(CandidateSkill.user_id == user.id))).all()
+    )
     prefs = await db.scalar(select(JobPreference).where(JobPreference.user_id == user.id))
+
+    intent = await extract_candidate_career_intent(profile, skills, prefs, allow_llm=True)
+
     search_terms = [k.strip() for k in (keywords or []) if k.strip()]
     if not search_terms and prefs and prefs.target_roles:
         search_terms = [r.strip() for r in prefs.target_roles[:3] if r.strip()]
+    if not search_terms and intent.target_roles:
+        search_terms = [r.strip() for r in intent.target_roles[:3] if r.strip()]
     if not search_terms:
-        search_terms = ["python", "software engineer"]
+        search_terms = ["software engineer", "python developer"]
 
     loc = (location or "").strip()
     if not loc and prefs and prefs.preferred_locations:
         loc = prefs.preferred_locations[0]
+    if not loc and profile and profile.location:
+        loc = profile.location
+
+    radius_km = getattr(prefs, "max_distance_km", 30) if prefs else 30
+    nearby_cities = get_nearby_search_cities(loc, radius_km=radius_km)
 
     sources = (await db.scalars(select(JobSource).where(JobSource.is_enabled.is_(True)))).all()
     if source_adapters:
         allowed = {a.lower() for a in source_adapters}
         sources = [s for s in sources if s.adapter_type.lower() in allowed]
+    sources_by_adapter = {s.adapter_type.lower(): s for s in sources}
 
-    # Ensure key aggregator sources have at least one monitor for the search query
     settings = get_settings()
-    for src in sources:
-        existing_monitors = (
-            await db.scalars(
-                select(SourceMonitor).where(
-                    SourceMonitor.source_id == src.id,
-                    SourceMonitor.is_enabled.is_(True),
-                )
-            )
-        ).all()
-        if existing_monitors:
-            continue
-        if src.adapter_type == "arbeitnow":
-            db.add(
-                SourceMonitor(
-                    source_id=src.id,
-                    company_name="Arbeitnow Live Feed",
-                    identifier=search_terms[0],
-                    is_enabled=True,
-                )
-            )
-        elif src.adapter_type == "adzuna" and settings.ADZUNA_APP_ID and settings.ADZUNA_APP_KEY:
-            db.add(
-                SourceMonitor(
-                    source_id=src.id,
-                    company_name=f"Adzuna ({search_terms[0]})",
-                    identifier=f"{search_terms[0]}|{loc or 'remote'}",
-                    is_enabled=True,
-                )
-            )
-        elif src.adapter_type == "jooble" and settings.JOOBLE_API_KEY:
-            db.add(
-                SourceMonitor(
-                    source_id=src.id,
-                    company_name=f"Jooble ({search_terms[0]})",
-                    identifier=f"{search_terms[0]}|{loc}",
-                    is_enabled=True,
-                )
-            )
-    await db.commit()
-
     steps: list[dict[str, Any]] = []
     total_fetched = 0
     total_created = 0
     total_deduplicated = 0
     polled_sources = 0
 
+    # 1. Dynamic Local Onsite & Role-Specific Live Search (Google Jobs, Adzuna, Jooble, Firecrawl)
+    search_locations = nearby_cities[:2] if nearby_cities else ([loc] if loc else ["Remote"])
+    primary_role = search_terms[0]
+
+    async def _run_dynamic_adapter_search(
+        adapter_name: str, query_text: str, city_arg: str | None = None
+    ) -> None:
+        nonlocal total_fetched, total_created, total_deduplicated, polled_sources
+        src_obj = sources_by_adapter.get(adapter_name)
+        if src_obj is None:
+            return
+        try:
+            adapter = get_source_adapter(adapter_name)
+            kwargs: dict[str, Any] = {"limit": 15}
+            if city_arg and city_arg.lower() != "remote":
+                kwargs["location"] = city_arg
+            items = await adapter.fetch_jobs(query_text, **kwargs)
+            total_fetched += len(items)
+            stats = await process_normalized_jobs_for_users(db, items, source_id=src_obj.id)
+            total_created += stats["created"]
+            total_deduplicated += stats["deduplicated"]
+            polled_sources += 1
+            steps.append(
+                {
+                    "step": len(steps) + 1,
+                    "source": f"{src_obj.name} ({city_arg or 'Global'})",
+                    "adapter": adapter_name,
+                    "status": "completed",
+                    "jobs_fetched": len(items),
+                    "jobs_created": stats["created"],
+                    "jobs_deduplicated": stats["deduplicated"],
+                    "duration_ms": None,
+                    "error": None,
+                }
+            )
+        except Exception as exc:
+            logger.warning(f"Dynamic search {adapter_name} ({query_text} @ {city_arg}) failed: {exc}")
+            steps.append(
+                {
+                    "step": len(steps) + 1,
+                    "source": f"{src_obj.name} ({city_arg or 'Global'})",
+                    "adapter": adapter_name,
+                    "status": "failed",
+                    "jobs_fetched": 0,
+                    "jobs_created": 0,
+                    "jobs_deduplicated": 0,
+                    "duration_ms": None,
+                    "error": str(exc)[:300],
+                }
+            )
+
+    if settings.SERPAPI_API_KEY and "google_jobs" in sources_by_adapter:
+        for city_target in search_locations[:2]:
+            for role_q in search_terms[:2]:
+                await _run_dynamic_adapter_search("google_jobs", role_q, city_target)
+
+    if settings.ADZUNA_APP_ID and settings.ADZUNA_APP_KEY and "adzuna" in sources_by_adapter:
+        for city_target in search_locations[:2]:
+            await _run_dynamic_adapter_search("adzuna", primary_role, city_target)
+
+    if settings.JOOBLE_API_KEY and "jooble" in sources_by_adapter:
+        for city_target in search_locations[:1]:
+            await _run_dynamic_adapter_search("jooble", primary_role, city_target)
+
+    if settings.FIRECRAWL_API_KEY and "firecrawl" in sources_by_adapter:
+        city_hint = search_locations[0]
+        fc_query = f'"{primary_role}" "{city_hint.split(",")[0]}" jobs hiring apply'
+        await _run_dynamic_adapter_search("firecrawl", fc_query, city_hint)
+
+    # 2. Poll configured ATS company boards & zero-key global remote feeds
     for src in sources:
+        if src.adapter_type.lower() in {"google_jobs", "adzuna", "jooble", "firecrawl"}:
+            continue
         monitor_count = (
             await db.scalars(
                 select(SourceMonitor.id).where(
@@ -623,6 +684,17 @@ async def run_autonomous_discovery(
                 )
             )
         ).all()
+        if not monitor_count and src.adapter_type == "arbeitnow":
+            db.add(
+                SourceMonitor(
+                    source_id=src.id,
+                    company_name="Arbeitnow Live Feed",
+                    identifier=primary_role,
+                    is_enabled=True,
+                )
+            )
+            await db.commit()
+            monitor_count = ["created"]
         if not monitor_count and src.adapter_type not in {"arbeitnow", "remotive", "remoteok"}:
             continue
         run = await run_source_crawl(db, src)
@@ -644,35 +716,50 @@ async def run_autonomous_discovery(
             }
         )
 
-    top_rows = (
+    # 3. Intelligent Resume-Role & Location Gate across user matches
+    candidate_rows = (
         await db.execute(
             select(JobMatch, Job)
             .join(Job, JobMatch.job_id == Job.id)
             .where(
                 JobMatch.user_id == user.id,
-                JobMatch.passed_deterministic_filter.is_(True),
+                Job.is_active.is_(True),
             )
             .order_by(JobMatch.overall_score.desc(), Job.discovered_at.desc())
-            .limit(6)
+            .limit(40)
         )
     ).all()
 
-    top_matches = [
-        {
-            "job_id": j.id,
-            "title": j.title,
-            "company": j.company,
-            "location": j.location,
-            "overall_score": round(m.overall_score, 1),
-            "apply_url": j.apply_url,
-            "primary_source": j.primary_source,
-        }
-        for m, j in top_rows
-    ]
+    batch_decisions = await judge_jobs_batch_with_llm(
+        [j for _, j in candidate_rows], intent, max_items=25
+    )
+
+    top_matches: list[dict[str, Any]] = []
+    for m, j in candidate_rows:
+        if not m.passed_deterministic_filter:
+            continue
+        keep, reason = batch_decisions.get(j.id, evaluate_job_role_alignment(j, intent, m))
+        if not keep:
+            m.passed_deterministic_filter = False
+            m.filter_rejection_reason = reason
+            continue
+        if len(top_matches) < 6:
+            top_matches.append(
+                {
+                    "job_id": j.id,
+                    "title": j.title,
+                    "company": j.company,
+                    "location": j.location,
+                    "overall_score": round(m.overall_score, 1),
+                    "apply_url": j.apply_url,
+                    "primary_source": j.primary_source,
+                }
+            )
+    await db.commit()
 
     summary = (
-        f"Polled {polled_sources} active sources for {', '.join(search_terms)}: "
-        f"fetched {total_fetched} listings, added {total_created} new jobs, "
+        f"Searched {', '.join(search_locations[:2])} for {', '.join(search_terms[:3])} across "
+        f"{polled_sources} live sources: fetched {total_fetched} listings, added {total_created} new roles, "
         f"deduplicated {total_deduplicated}."
     )
     action_log = AgentActionLog(

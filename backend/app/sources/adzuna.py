@@ -2,6 +2,7 @@ from datetime import datetime
 from typing import Any
 
 from app.core.config import get_settings
+from app.engine.geo import infer_country_code
 from app.engine.url_security import clean_html_to_text
 from app.sources.base import (
     JobSource,
@@ -16,11 +17,6 @@ class AdzunaSource(JobSource):
     source_name = "adzuna"
     allowed_domains = {"api.adzuna.com"}
     requires_api_key = True
-    optional_api_key = "ADZUNA_APP_ID, ADZUNA_APP_KEY"
-    supports_company_boards = False
-    docs_url = "https://developer.adzuna.com/"
-    rate_limit_note = "Optional free tier API keys (ADZUNA_APP_ID & ADZUNA_APP_KEY)"
-    requires_api_key = True
     optional_api_key = "ADZUNA_APP_ID / ADZUNA_APP_KEY"
     supports_company_boards = False
     docs_url = "https://developer.adzuna.com/"
@@ -30,18 +26,26 @@ class AdzunaSource(JobSource):
         settings = get_settings()
         if not settings.ADZUNA_APP_ID or not settings.ADZUNA_APP_KEY:
             return []
-        country = kwargs.get("country", "in")
+
+        raw_query = (query or "").strip()
+        location = (kwargs.get("location") or "").strip()
+        if "|" in raw_query and not location:
+            raw_query, location = [part.strip() for part in raw_query.split("|", 1)]
+
+        country = kwargs.get("country") or infer_country_code(location or raw_query)
         page = kwargs.get("page", 1)
         url = f"https://api.adzuna.com/v1/api/jobs/{country}/search/{page}"
-        params = {
+        params: dict[str, Any] = {
             "app_id": settings.ADZUNA_APP_ID,
             "app_key": settings.ADZUNA_APP_KEY,
-            "what": query,
+            "what": raw_query or "Software Engineer",
             "results_per_page": kwargs.get("limit", 25),
             "content-type": "application/json",
         }
-        if kwargs.get("location"):
-            params["where"] = kwargs["location"]
+        if location and location.lower() not in {"remote", "anywhere", "worldwide"}:
+            # Adzuna `where` matches cleaner with city name (e.g. "Mohali" vs "Mohali, Punjab")
+            params["where"] = location.split(",")[0].strip()
+
         data = await self._request_json("GET", url, params=params)
         results = data.get("results", []) if isinstance(data, dict) else []
         return [self.normalize(item, country=country) for item in results]
@@ -59,7 +63,7 @@ class AdzunaSource(JobSource):
             except ValueError:
                 published_at = None
         country = kwargs.get("country", "in")
-        currency = "INR" if country == "in" else "USD"
+        currency = "INR" if country == "in" else ("GBP" if country == "gb" else "USD")
         salary_min = raw_job.get("salary_min")
         salary_max = raw_job.get("salary_max")
         return NormalizedJob(

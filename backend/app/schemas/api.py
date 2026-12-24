@@ -198,6 +198,8 @@ class JobsSplitResponse(BaseModel):
     nearby_total: int = 0
     nearby_exact_count: int = 0
     onsite_pool_total: int = 0
+    filtered_irrelevant_count: int = 0
+    intent_roles: list[str] = Field(default_factory=list)
     auto_apply_ready_count: int = 0
     map_points: list[NearbyMapPoint] = Field(default_factory=list)
     active_filters: dict[str, Any] = Field(default_factory=dict)

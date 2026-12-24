@@ -13,10 +13,15 @@ from app.engine.geo import (
     matches_location_within_radius,
     resolve_city_coordinates,
 )
+from app.engine.role_intelligence import (
+    evaluate_job_role_alignment,
+    extract_candidate_career_intent,
+)
 from app.models.entities import (
     AgentActionLog,
     ApplicationTracking,
     CandidateProfile,
+    CandidateSkill,
     Job,
     JobMatch,
     JobPreference,
@@ -154,6 +159,7 @@ async def list_jobs(
     has_salary_only: bool = Query(default=False),
     recent_days: int | None = Query(default=None, ge=1, le=365),
     min_score: float | None = Query(default=None, ge=0, le=100),
+    intelligent_only: bool = Query(default=False),
     saved_only: bool = Query(default=False),
     app_status: str | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
@@ -185,6 +191,13 @@ async def list_jobs(
         return []
 
     prefs = await db.scalar(select(JobPreference).where(JobPreference.user_id == current_user.id))
+    profile = await db.scalar(select(CandidateProfile).where(CandidateProfile.user_id == current_user.id))
+    skills = list((await db.scalars(select(CandidateSkill).where(CandidateSkill.user_id == current_user.id))).all())
+    intent = (
+        await extract_candidate_career_intent(profile, skills, prefs, allow_llm=False)
+        if intelligent_only
+        else None
+    )
     anchor_loc = (
         location.strip()
         if location and location.strip()
@@ -225,6 +238,12 @@ async def list_jobs(
             if job.experience_min > max_experience_years:
                 continue
 
+        match = matches.get(job.id)
+        if intelligent_only and intent is not None:
+            aligned, _ = evaluate_job_role_alignment(job, intent, existing_match=match)
+            if not aligned:
+                continue
+
         dist_km: float | None = None
         if wp != "remote":
             if anchor_loc and radius_km is not None and radius_km > 0:
@@ -236,7 +255,6 @@ async def list_jobs(
             elif anchor_loc:
                 dist_km = estimate_distance_km(anchor_loc, job.location)
 
-        match = matches.get(job.id)
         if min_score is not None and (match is None or match.overall_score < min_score):
             continue
         is_saved = job.id in saved_ids
@@ -274,15 +292,20 @@ async def list_jobs_split(
     has_salary_only: bool | None = Query(default=None),
     recent_days: int | None = Query(default=None, ge=1, le=365),
     strict_roles: bool = Query(default=False),
+    intelligent_only: bool = Query(default=True),
     limit: int = Query(default=20, ge=1, le=100),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> JobsSplitResponse:
-    """Return jobs cleanly separated into Remote Jobs vs Nearby Onsite/Hybrid Jobs."""
+    """Return jobs cleanly separated into Remote Jobs vs Nearby Onsite/Hybrid Jobs, filtered by resume role intelligence."""
     prefs = await db.scalar(select(JobPreference).where(JobPreference.user_id == current_user.id))
     profile = await db.scalar(
         select(CandidateProfile).where(CandidateProfile.user_id == current_user.id)
     )
+    skills = list(
+        (await db.scalars(select(CandidateSkill).where(CandidateSkill.user_id == current_user.id))).all()
+    )
+    intent = await extract_candidate_career_intent(profile, skills, prefs, allow_llm=False)
 
     city_anchor = (
         (location or "").strip()
@@ -308,8 +331,15 @@ async def list_jobs_split(
         effective_mode = "both"
 
     role_terms = [r.strip() for r in (role or "").split(",") if r.strip()]
-    if not role_terms and strict_roles and prefs and prefs.target_roles:
-        role_terms = [r.strip() for r in prefs.target_roles if r.strip()]
+    if role_terms:
+        from app.engine.role_intelligence import _infer_families_from_phrases
+
+        intent.target_roles = role_terms
+        intent.role_families = _infer_families_from_phrases(role_terms, intent.core_skills)
+        intent.allow_senior = any(
+            any(kw in r.lower() for kw in ("senior", "staff", "principal", "lead", "architect", "manager"))
+            for r in role_terms
+        )
 
     emp_allowed = {
         e.strip().lower()
@@ -326,6 +356,8 @@ async def list_jobs_split(
         if max_experience_years is not None
         else (prefs.max_experience_years if prefs else None)
     )
+    if exp_cap is not None:
+        intent.experience_ceiling = float(exp_cap)
     salary_only = (
         has_salary_only
         if has_salary_only is not None
@@ -350,23 +382,33 @@ async def list_jobs_split(
     remote_items: list[JobSummary] = []
     nearby_items: list[JobSummary] = []
     onsite_pool_total = 0
+    filtered_irrelevant_count = 0
     map_points: list[NearbyMapPoint] = []
 
-    target_role_hints = [r.strip().lower() for r in (prefs.target_roles if prefs else []) if r]
+    target_role_hints = [r.strip().lower() for r in (intent.target_roles or []) if r]
 
     for job in jobs:
         if excluded_roles and _is_excluded_role(job, excluded_roles):
+            filtered_irrelevant_count += 1
             continue
         if salary_only and job.salary_min is None and job.salary_max is None:
             continue
         if emp_allowed and job.employment_type and job.employment_type.strip().lower() not in emp_allowed:
             continue
         if exp_cap is not None and job.experience_min is not None and job.experience_min > exp_cap:
-            continue
-        if role_terms and not _matches_role_terms(job, role_terms):
+            filtered_irrelevant_count += 1
             continue
 
         match = matches.get(job.id)
+        if strict_roles and role_terms and not _matches_role_terms(job, role_terms):
+            filtered_irrelevant_count += 1
+            continue
+        if intelligent_only:
+            aligned, _ = evaluate_job_role_alignment(job, intent, existing_match=match)
+            if not aligned:
+                filtered_irrelevant_count += 1
+                continue
+
         if min_score > 0 and (match is None or match.overall_score < min_score):
             continue
 
@@ -459,6 +501,8 @@ async def list_jobs_split(
         nearby_total=nearby_total,
         nearby_exact_count=nearby_total,
         onsite_pool_total=onsite_pool_total,
+        filtered_irrelevant_count=filtered_irrelevant_count,
+        intent_roles=intent.target_roles[:6],
         auto_apply_ready_count=auto_apply_ready,
         map_points=map_points if effective_mode != "remote" else [],
         active_filters={

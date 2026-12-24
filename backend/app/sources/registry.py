@@ -11,6 +11,7 @@ from app.sources.recruitee import RecruiteeSource
 from app.sources.remoteok import RemoteOKSource
 from app.sources.remotive import RemotiveSource
 from app.sources.rss import RSSSource
+from app.sources.serpapi_jobs import GoogleJobsSerpApiSource
 from app.sources.smartrecruiters import SmartRecruitersSource
 from app.sources.workable import WorkableSource
 
@@ -29,6 +30,7 @@ ADAPTER_REGISTRY: dict[str, type[JobSource]] = {
     "arbeitnow": ArbeitnowSource,
     "rss": RSSSource,
     "firecrawl": FirecrawlSource,
+    "google_jobs": GoogleJobsSerpApiSource,
 }
 
 

@@ -30,8 +30,12 @@ class JoobleSource(JobSource):
         settings = get_settings()
         if not settings.JOOBLE_API_KEY:
             return []
+        raw_query = (query or "").strip()
+        location = (kwargs.get("location") or "").strip()
+        if "|" in raw_query and not location:
+            raw_query, location = [part.strip() for part in raw_query.split("|", 1)]
         url = f"https://jooble.org/api/{settings.JOOBLE_API_KEY}"
-        body = {"keywords": query, "location": kwargs.get("location", "India"), "page": kwargs.get("page", 1)}
+        body = {"keywords": raw_query or "Software Engineer", "location": location or "India", "page": kwargs.get("page", 1)}
         data = await self._request_json("POST", url, json_body=body)
         jobs = data.get("jobs", []) if isinstance(data, dict) else []
         return [self.normalize(item) for item in jobs]

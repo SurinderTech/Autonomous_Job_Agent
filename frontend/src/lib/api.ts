@@ -152,6 +152,8 @@ export interface JobsSplitResponse {
   nearby_total: number;
   nearby_exact_count: number;
   onsite_pool_total: number;
+  filtered_irrelevant_count?: number;
+  intent_roles?: string[];
   auto_apply_ready_count: number;
   map_points: NearbyMapPoint[];
   active_filters: {
