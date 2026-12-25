@@ -32,6 +32,7 @@ import {
   apiFetch,
   JobsSplitResponse,
   JobSummary,
+  LocationCatalogCountry,
   NearbyMapPoint,
   PreferencesData,
 } from "@/lib/api";
@@ -43,31 +44,117 @@ const QUICK_ROLE_SUGGESTIONS = [
   "Full Stack Developer",
   "Python Developer",
   "Backend Engineer",
-  "Agentic AI Developer",
-  "FastAPI",
-  "Next.js",
   "Software Engineer",
+  "Data Analyst",
+  "Product Manager",
+  "UI/UX Designer",
+  "Digital Marketing",
 ];
 
-const QUICK_LOCATION_HUBS = [
-  "Mohali, Punjab",
-  "Chandigarh",
-  "Bengaluru, Karnataka",
-  "Delhi NCR",
-  "Gurugram, Haryana",
-  "Hyderabad, Telangana",
-  "Pune, Maharashtra",
-  "Mumbai, Maharashtra",
-  "San Francisco, CA",
-  "London, UK",
-];
+const DEFAULT_CATALOG: Record<string, LocationCatalogCountry> = {
+  IN: {
+    name: "India",
+    code: "IN",
+    states: {
+      Punjab: ["Mohali", "Chandigarh", "Ludhiana", "Jalandhar", "Amritsar", "Patiala", "Zirakpur", "Bathinda"],
+      Chandigarh: ["Chandigarh", "Mohali", "Panchkula"],
+      Haryana: ["Gurugram", "Faridabad", "Panchkula", "Ambala", "Panipat", "Karnal"],
+      Delhi: ["New Delhi", "Delhi NCR"],
+      Karnataka: ["Bengaluru", "Mysuru", "Mangaluru", "Hubballi"],
+      Maharashtra: ["Mumbai", "Pune", "Navi Mumbai", "Thane", "Nagpur", "Nashik"],
+      Telangana: ["Hyderabad", "Warangal"],
+      "Tamil Nadu": ["Chennai", "Coimbatore", "Madurai"],
+      "Uttar Pradesh": ["Noida", "Greater Noida", "Lucknow", "Ghaziabad", "Kanpur"],
+      Gujarat: ["Ahmedabad", "Gandhinagar", "Surat", "Vadodara"],
+      Rajasthan: ["Jaipur", "Jodhpur", "Udaipur"],
+      Kerala: ["Kochi", "Thiruvananthapuram", "Kozhikode"],
+      "West Bengal": ["Kolkata", "Siliguri"],
+      "Madhya Pradesh": ["Indore", "Bhopal"],
+      "Himachal Pradesh": ["Shimla", "Baddi", "Dharamshala"],
+      Uttarakhand: ["Dehradun", "Haridwar"],
+      Odisha: ["Bhubaneswar", "Cuttack"],
+      Bihar: ["Patna"],
+      Jharkhand: ["Ranchi", "Jamshedpur"],
+      Assam: ["Guwahati"],
+      Goa: ["Panaji", "Margao"],
+      "Andhra Pradesh": ["Visakhapatnam", "Vijayawada", "Tirupati"],
+      Chhattisgarh: ["Raipur"],
+      "Jammu and Kashmir": ["Jammu", "Srinagar"],
+    },
+  },
+  US: {
+    name: "United States",
+    code: "US",
+    states: {
+      California: ["San Francisco", "San Jose", "Palo Alto", "Los Angeles", "San Diego"],
+      "New York": ["New York City", "Brooklyn"],
+      Texas: ["Austin", "Dallas", "Houston"],
+      Washington: ["Seattle", "Bellevue", "Redmond"],
+      Massachusetts: ["Boston", "Cambridge"],
+      Illinois: ["Chicago"],
+      Georgia: ["Atlanta"],
+      Florida: ["Miami", "Tampa"],
+      Colorado: ["Denver", "Boulder"],
+    },
+  },
+  GB: {
+    name: "United Kingdom",
+    code: "GB",
+    states: {
+      England: ["London", "Manchester", "Birmingham", "Bristol", "Cambridge"],
+      Scotland: ["Edinburgh", "Glasgow"],
+    },
+  },
+  CA: {
+    name: "Canada",
+    code: "CA",
+    states: {
+      Ontario: ["Toronto", "Ottawa", "Waterloo"],
+      "British Columbia": ["Vancouver"],
+      Quebec: ["Montreal"],
+    },
+  },
+  DE: {
+    name: "Germany",
+    code: "DE",
+    states: {
+      Berlin: ["Berlin"],
+      Bavaria: ["Munich"],
+      Hesse: ["Frankfurt"],
+    },
+  },
+  AE: {
+    name: "United Arab Emirates",
+    code: "AE",
+    states: {
+      Dubai: ["Dubai"],
+      "Abu Dhabi": ["Abu Dhabi"],
+    },
+  },
+  SG: {
+    name: "Singapore",
+    code: "SG",
+    states: {
+      Singapore: ["Singapore"],
+    },
+  },
+  AU: {
+    name: "Australia",
+    code: "AU",
+    states: {
+      "New South Wales": ["Sydney"],
+      Victoria: ["Melbourne"],
+    },
+  },
+};
 
 const RADIUS_OPTIONS = [
-  { label: "Within 15 km", value: 15 },
-  { label: "Within 30 km", value: 30 },
+  { label: "Within 25 km", value: 25 },
   { label: "Within 50 km", value: 50 },
   { label: "Within 100 km", value: 100 },
-  { label: "Any City", value: 0 },
+  { label: "Within 150 km", value: 150 },
+  { label: "Whole State", value: -1 },
+  { label: "Whole Country", value: 0 },
 ];
 
 function formatSalaryBadge(job: JobSummary): string | null {
@@ -121,18 +208,16 @@ function NearbyRadarMap({
   points: NearbyMapPoint[];
 }) {
   const shortCity = cityAnchor.split(",")[0]?.trim() || "Your City";
-  const scaleKm = Math.max(radiusKm || 60, 20);
+  const scaleKm = Math.max(radiusKm > 0 ? radiusKm : 120, 30);
 
   const plotted = useMemo(() => {
     return points.slice(0, 7).map((pt, idx) => {
-      // Convert delta_lat/delta_lon (~111 km/deg) into normalized SVG coords around center (50, 52)
       const kmNorth = pt.delta_lat * 111.0;
       const kmEast = pt.delta_lon * 96.0;
       let nx = 50 + (kmEast / scaleKm) * 36;
       let ny = 52 - (kmNorth / scaleKm) * 34;
-      // Spread overlapping pins cleanly around center
       if (Math.abs(nx - 50) < 4 && Math.abs(ny - 52) < 4) {
-        const angle = (idx * 2.2) + 0.6;
+        const angle = idx * 2.2 + 0.6;
         nx = 50 + Math.cos(angle) * 16;
         ny = 52 + Math.sin(angle) * 13;
       }
@@ -142,9 +227,15 @@ function NearbyRadarMap({
     });
   }, [points, scaleKm]);
 
+  const radarLabel =
+    radiusKm === -1
+      ? "Radar · Whole State"
+      : radiusKm === 0
+        ? "Radar · Whole Country"
+        : `Radar · ${radiusKm} km radius`;
+
   return (
     <div className="relative h-40 w-full overflow-hidden rounded-xl border border-indigo-500/25 bg-[#080d1c]">
-      {/* Stylized Cyber Street Grid */}
       <svg
         viewBox="0 0 400 160"
         className="h-full w-full opacity-60"
@@ -159,30 +250,25 @@ function NearbyRadarMap({
           </radialGradient>
         </defs>
         <rect width="400" height="160" fill="url(#radarGlow)" />
-        {/* Minor grid */}
         <path
           d="M0 32 H400 M0 64 H400 M0 96 H400 M0 128 H400 M50 0 V160 M100 0 V160 M150 0 V160 M200 0 V160 M250 0 V160 M300 0 V160 M350 0 V160"
           stroke="#1e293b"
           strokeWidth="0.8"
         />
-        {/* Diagonal arterial roads */}
         <path
           d="M-10 140 L195 75 L410 18 M30 0 L200 84 L385 155 M95 160 L220 20"
           stroke="#334155"
           strokeWidth="1.6"
           fill="none"
         />
-        {/* Radar rings */}
         <circle cx="200" cy="83" r="34" stroke="#38bdf8" strokeOpacity="0.35" strokeDasharray="3 3" fill="none" />
         <circle cx="200" cy="83" r="64" stroke="#818cf8" strokeOpacity="0.25" strokeDasharray="4 4" fill="none" />
       </svg>
 
-      {/* Distance ring badge */}
       <div className="absolute left-3 top-2.5 rounded-full border border-slate-700/80 bg-[#0b1020]/90 px-2.5 py-0.5 text-[10px] font-medium text-slate-300">
-        {radiusKm > 0 ? `Radar · ${radiusKm} km radius` : "Radar · All Cities"}
+        {radarLabel}
       </div>
 
-      {/* Plotted Job Pins */}
       {plotted.map((pt) => (
         <a
           key={pt.id}
@@ -202,7 +288,6 @@ function NearbyRadarMap({
         </a>
       ))}
 
-      {/* Center Anchor Pin */}
       <div className="absolute left-1/2 top-[52%] -translate-x-1/2 -translate-y-1/2 flex items-center gap-2 z-10">
         <span className="relative flex h-5 w-5 items-center justify-center">
           <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-sky-400 opacity-50" />
@@ -227,7 +312,8 @@ function JobSplitCard({
   onSaveToggle: (id: string, saved: boolean) => void;
 }) {
   const salaryLabel = formatSalaryBadge(job);
-  const wp = job.workplace_normalized || job.workplace_type || (variant === "remote" ? "remote" : "onsite");
+  const wp =
+    job.workplace_normalized || job.workplace_type || (variant === "remote" ? "remote" : "onsite");
 
   return (
     <div className="group rounded-xl border border-slate-800/90 bg-[#0b1122]/90 p-3.5 transition-all hover:border-indigo-500/45 hover:bg-[#0f172e]/95">
@@ -262,7 +348,7 @@ function JobSplitCard({
                   <Globe className="h-3 w-3" />
                   {job.location && !job.location.toLowerCase().includes("remote")
                     ? `Remote (${job.location})`
-                    : "Remote"}
+                    : job.location || "Remote"}
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1 text-cyan-300">
@@ -289,11 +375,9 @@ function JobSplitCard({
                   {wp}
                 </span>
               )}
-              {!salaryLabel && (
-                <span className="rounded-md border border-slate-800 bg-slate-900 px-2 py-0.5 text-[10px] text-slate-400">
-                  {job.primary_source}
-                </span>
-              )}
+              <span className="rounded-md border border-slate-800 bg-slate-900 px-2 py-0.5 text-[10px] text-slate-400">
+                {job.primary_source}
+              </span>
             </div>
           </div>
         </div>
@@ -354,7 +438,15 @@ export function SmartJobSplit({
     initialData: initialPreferences,
   });
 
-  // Live filter state
+  const { data: catalogData } = useQuery({
+    queryKey: ["locations-catalog"],
+    queryFn: () => apiFetch<{ countries: Record<string, LocationCatalogCountry> }>("/preferences/locations-catalog"),
+    staleTime: 1000 * 60 * 60,
+  });
+
+  const catalog = catalogData?.countries || DEFAULT_CATALOG;
+
+  // Target Role & Keyword Filters
   const [targetRoles, setTargetRoles] = useState<string[]>(
     initialPreferences?.target_roles?.length
       ? initialPreferences.target_roles
@@ -362,13 +454,28 @@ export function SmartJobSplit({
   );
   const [newRoleInput, setNewRoleInput] = useState("");
   const [excludedRolesText, setExcludedRolesText] = useState("");
-  const [cityAnchor, setCityAnchor] = useState(
+
+  // Detailed Country -> State -> City -> Radius Filters
+  const [countryCode, setCountryCode] = useState<string>(
+    initialPreferences?.preferred_country || "IN"
+  );
+  const [stateName, setStateName] = useState<string>(
+    initialPreferences?.preferred_state || "Punjab"
+  );
+  const [cityAnchor, setCityAnchor] = useState<string>(
     initialPreferences?.preferred_locations?.[0] || "Mohali, Punjab"
   );
   const [radiusKm, setRadiusKm] = useState<number>(
-    initialPreferences?.max_distance_km ?? 30
+    typeof initialPreferences?.max_distance_km === "number"
+      ? initialPreferences.max_distance_km
+      : 100
+  );
+  const [remoteScope, setRemoteScope] = useState<"worldwide" | "country">(
+    (initialPreferences?.remote_scope as "worldwide" | "country") || "worldwide"
   );
   const [workplaceMode, setWorkplaceMode] = useState<"both" | "remote" | "onsite">("both");
+
+  // Detailed Job Quality & Eligibility Filters
   const [employmentTypes, setEmploymentTypes] = useState<string[]>(
     initialPreferences?.employment_types?.length
       ? initialPreferences.employment_types
@@ -380,30 +487,55 @@ export function SmartJobSplit({
       ? String(initialPreferences.max_experience_years)
       : "2"
   );
-  const [minScore, setMinScore] = useState<number>(0);
+  const [minScore, setMinScore] = useState<number>(65);
   const [recentDays, setRecentDays] = useState<string>("");
   const [hasSalaryOnly, setHasSalaryOnly] = useState(false);
+  const [minSalary, setMinSalary] = useState<string>(
+    initialPreferences?.min_salary ? String(initialPreferences.min_salary) : ""
+  );
   const [intelligentOnly, setIntelligentOnly] = useState(true);
   const [strictRoleFilter, setStrictRoleFilter] = useState(false);
   const [autoApplyEnabled, setAutoApplyEnabled] = useState(true);
   const [autoApplyMinScore, setAutoApplyMinScore] = useState(70);
 
-  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(true);
   const [mobilePane, setMobilePane] = useState<"remote" | "nearby">("remote");
   const [prefsHydrated, setPrefsHydrated] = useState(false);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [detectingLoc, setDetectingLoc] = useState(false);
 
+  const availableStates = useMemo(() => {
+    const entry = catalog[countryCode];
+    return entry ? Object.keys(entry.states) : [];
+  }, [catalog, countryCode]);
+
+  const availableCities = useMemo(() => {
+    const entry = catalog[countryCode];
+    if (!entry) return [];
+    if (stateName && entry.states[stateName]) {
+      return entry.states[stateName];
+    }
+    return Object.values(entry.states).flat();
+  }, [catalog, countryCode, stateName]);
+
   useEffect(() => {
     if (prefs && !prefsHydrated) {
       if (prefs.target_roles?.length) setTargetRoles(prefs.target_roles);
       setExcludedRolesText((prefs.excluded_roles || []).join(", "));
+      if (prefs.preferred_country) setCountryCode(prefs.preferred_country);
+      if (prefs.preferred_state) setStateName(prefs.preferred_state);
       if (prefs.preferred_locations?.[0]) setCityAnchor(prefs.preferred_locations[0]);
-      if (typeof prefs.max_distance_km === "number") setRadiusKm(prefs.max_distance_km);
+      if (typeof prefs.max_distance_km === "number") {
+        setRadiusKm(prefs.max_distance_km);
+      }
+      if (prefs.remote_scope === "country" || prefs.remote_scope === "worldwide") {
+        setRemoteScope(prefs.remote_scope);
+      }
       if (prefs.employment_types?.length) setEmploymentTypes(prefs.employment_types);
       if (prefs.max_experience_years !== null && prefs.max_experience_years !== undefined) {
         setMaxExp(String(prefs.max_experience_years));
       }
+      if (prefs.min_salary) setMinSalary(String(prefs.min_salary));
       setHasSalaryOnly(Boolean(prefs.has_salary_only));
       if (prefs.recent_days) setRecentDays(String(prefs.recent_days));
       setAutoApplyEnabled(prefs.auto_apply_enabled ?? true);
@@ -417,12 +549,51 @@ export function SmartJobSplit({
     }
   }, [prefs, prefsHydrated]);
 
+  const handleCountryChange = (newCc: string) => {
+    setCountryCode(newCc);
+    const statesObj = catalog[newCc]?.states || {};
+    const firstState = Object.keys(statesObj)[0] || "";
+    setStateName(firstState);
+    const firstCity = firstState ? statesObj[firstState]?.[0] || "" : "";
+    if (firstCity) {
+      setCityAnchor(`${firstCity}${firstState ? `, ${firstState}` : ""}`);
+    } else {
+      setCityAnchor(catalog[newCc]?.name || newCc);
+    }
+  };
+
+  const handleStateChange = (newState: string) => {
+    setStateName(newState);
+    if (!newState) {
+      setCityAnchor(catalog[countryCode]?.name || countryCode);
+      return;
+    }
+    const cities = catalog[countryCode]?.states?.[newState] || [];
+    if (cities.length > 0) {
+      setCityAnchor(`${cities[0]}, ${newState}`);
+    } else {
+      setCityAnchor(newState);
+    }
+  };
+
+  const handleCitySelect = (cityName: string) => {
+    if (!cityName) {
+      setCityAnchor(stateName || catalog[countryCode]?.name || "");
+      return;
+    }
+    setCityAnchor(stateName ? `${cityName}, ${stateName}` : cityName);
+  };
+
   const splitQueryParams = useMemo(() => {
     const params = new URLSearchParams();
+    params.set("country", countryCode);
+    if (stateName) params.set("state", stateName);
     if (cityAnchor.trim()) params.set("location", cityAnchor.trim());
     params.set("radius_km", String(radiusKm));
+    params.set("remote_scope", remoteScope);
     params.set("workplace_mode", workplaceMode);
     params.set("intelligent_only", intelligentOnly ? "true" : "false");
+    params.set("min_score", String(minScore));
     if (targetRoles.length > 0) {
       params.set("role", targetRoles.join(","));
       if (strictRoleFilter) params.set("strict_roles", "true");
@@ -433,9 +604,6 @@ export function SmartJobSplit({
     if (maxExp !== "") {
       params.set("max_experience_years", maxExp);
     }
-    if (minScore > 0) {
-      params.set("min_score", String(minScore));
-    }
     if (hasSalaryOnly) {
       params.set("has_salary_only", "true");
     }
@@ -445,8 +613,11 @@ export function SmartJobSplit({
     params.set("limit", "18");
     return params.toString();
   }, [
+    countryCode,
+    stateName,
     cityAnchor,
     radiusKm,
+    remoteScope,
     workplaceMode,
     intelligentOnly,
     strictRoleFilter,
@@ -461,7 +632,6 @@ export function SmartJobSplit({
   const {
     data: splitData,
     isLoading: splitLoading,
-    refetch: refetchSplit,
   } = useQuery({
     queryKey: ["jobs-split", splitQueryParams],
     queryFn: () => apiFetch<JobsSplitResponse>(`/jobs/split?${splitQueryParams}`),
@@ -485,8 +655,12 @@ export function SmartJobSplit({
             .map((s) => s.trim())
             .filter(Boolean),
           preferred_locations: cityAnchor.trim() ? [cityAnchor.trim()] : [],
+          preferred_country: countryCode,
+          preferred_state: stateName || null,
+          remote_scope: remoteScope,
           workplace_types: workplaceList,
           employment_types: employmentTypes,
+          min_salary: minSalary ? Number(minSalary) : null,
           max_experience_years: maxExp ? Number(maxExp) : null,
           max_distance_km: radiusKm,
           auto_apply_min_score: autoApplyMinScore,
@@ -501,8 +675,8 @@ export function SmartJobSplit({
         const startRes = await apiFetch<AgentStartResult>("/agent/start", {
           method: "POST",
           body: JSON.stringify({
-            keywords: targetRoles.length ? targetRoles : ["AI Engineer", "Full Stack"],
-            location: cityAnchor.trim() || "Remote",
+            keywords: targetRoles.length ? targetRoles : ["AI Engineer", "Full Stack Developer"],
+            location: cityAnchor.trim() || stateName || catalog[countryCode]?.name || "Mohali, Punjab",
           }),
         });
         discoverySummary = startRes.summary;
@@ -517,8 +691,13 @@ export function SmartJobSplit({
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       setStatusBanner(
         discoverySummary
-          ? `Filters saved & agent synced: ${discoverySummary}`
-          : "Agent filters saved & match scores recomputed!"
+          ? `Filters saved & live search finished: ${discoverySummary}`
+          : "Detailed filters saved & match scores updated!"
+      );
+    },
+    onError: (err) => {
+      setStatusBanner(
+        `Could not complete search: ${err instanceof Error ? err.message : "Request failed"}`
       );
     },
   });
@@ -556,31 +735,37 @@ export function SmartJobSplit({
 
   const handleDetectLocation = () => {
     if (typeof window === "undefined" || !("geolocation" in navigator)) {
-      setStatusBanner("Browser geolocation is unavailable — select or type your city manually.");
+      setStatusBanner("Browser geolocation is unavailable — choose your Country, State & City manually.");
       return;
     }
     setDetectingLoc(true);
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         try {
-          const res = await apiFetch<{ location: string }>("/preferences/detect-location", {
+          const res = await apiFetch<{
+            location: string;
+            country?: string;
+            state?: string;
+          }>("/preferences/detect-location", {
             method: "POST",
             body: JSON.stringify({
               lat: pos.coords.latitude,
               lon: pos.coords.longitude,
             }),
           });
+          if (res.country) setCountryCode(res.country);
+          if (res.state) setStateName(res.state);
           setCityAnchor(res.location);
-          setStatusBanner(`Location detected: ${res.location} (within ${radiusKm || "Any"} km)`);
+          setStatusBanner(`GPS detected: ${res.location} (${radiusKm > 0 ? `${radiusKm} km radius` : "State/Country scope"})`);
         } catch {
-          setStatusBanner("Could not resolve GPS coordinates — select your city hub.");
+          setStatusBanner("Could not resolve GPS coordinates — select your Country & State below.");
         } finally {
           setDetectingLoc(false);
         }
       },
       () => {
         setDetectingLoc(false);
-        setStatusBanner("Location permission denied — pick a city hub below.");
+        setStatusBanner("Location permission denied — pick Country, State & City below.");
       },
       { timeout: 7000 }
     );
@@ -588,10 +773,11 @@ export function SmartJobSplit({
 
   const remoteJobs = splitData?.remote_jobs || [];
   const nearbyJobs = splitData?.nearby_jobs || [];
+  const selectedCountryName = catalog[countryCode]?.name || countryCode;
 
   return (
     <section className="space-y-4">
-      {/* PM Smart Agent Filter & Targeting Command Bar */}
+      {/* Detailed Smart Agent Filter & Targeting Command Bar */}
       <Card className="space-y-4 border-indigo-500/30 bg-gradient-to-br from-[#0d1326] via-[#0b1020] to-[#110e24] p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -600,10 +786,10 @@ export function SmartJobSplit({
             </div>
             <div>
               <h2 className="text-sm sm:text-base font-semibold text-white">
-                Agent Target Filters &amp; Workplace Split
+                Detailed Job Agent Filters &amp; Location Controls
               </h2>
               <p className="text-xs text-slate-400">
-                Tell your autonomous agent exactly which roles, city radius, and criteria to hunt.
+                Choose your exact roles, country, state, city, radius &amp; minimum match quality — only matching roles appear.
               </p>
             </div>
           </div>
@@ -636,20 +822,20 @@ export function SmartJobSplit({
               className="bg-gradient-to-r from-sky-500 to-indigo-600 text-xs font-semibold text-white hover:from-sky-400 hover:to-indigo-500"
             >
               <Play className="h-3.5 w-3.5" />
-              {savePrefsMutation.isPending ? "Syncing Agent..." : "Save & Find Live Jobs"}
+              {savePrefsMutation.isPending ? "Finding Live Jobs..." : "Save & Find Live Jobs"}
             </Button>
           </div>
         </div>
 
-        {/* Role Selector */}
+        {/* 1. Target Roles (100% User Driven) */}
         <div className="space-y-2 rounded-xl border border-slate-800/80 bg-[#080c18]/80 p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-200">
               <Briefcase className="h-3.5 w-3.5 text-sky-400" />
-              Target Roles for Your Agent
+              Roles You Want (Type Any Role)
               {splitData?.filtered_irrelevant_count ? (
                 <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
-                  Hidden {splitData.filtered_irrelevant_count} unrelated jobs
+                  Blocked {splitData.filtered_irrelevant_count} off-track / foreign / low-score roles
                 </span>
               ) : null}
             </span>
@@ -661,7 +847,7 @@ export function SmartJobSplit({
                   onChange={(e) => setIntelligentOnly(e.target.checked)}
                   className="rounded border-slate-700 bg-slate-900 text-sky-500"
                 />
-                Resume &amp; Role AI Filter
+                Strict Role Alignment ON
               </label>
               <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-400">
                 <input
@@ -670,7 +856,7 @@ export function SmartJobSplit({
                   onChange={(e) => setStrictRoleFilter(e.target.checked)}
                   className="rounded border-slate-700 bg-slate-900 text-sky-500"
                 />
-                Exact title keywords only
+                Exact title text only
               </label>
             </div>
           </div>
@@ -705,8 +891,8 @@ export function SmartJobSplit({
                     handleAddRole();
                   }
                 }}
-                placeholder="+ Custom role..."
-                className="w-36 rounded-full border border-slate-700 bg-[#0b0f17] px-3 py-1 text-xs text-slate-200 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+                placeholder="+ Type any role (e.g. DevOps, Sales)..."
+                className="w-56 rounded-full border border-slate-700 bg-[#0b0f17] px-3 py-1 text-xs text-slate-200 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
               />
               {newRoleInput.trim() && (
                 <button
@@ -721,28 +907,67 @@ export function SmartJobSplit({
           </div>
         </div>
 
-        {/* Location, Radius & Workplace Mode Row */}
-        <div className="grid gap-3 md:grid-cols-12">
-          <div className="md:col-span-5 space-y-1.5">
-            <label className="text-[11px] font-medium text-slate-400">
-              Your City / Preferred Onsite Location
-            </label>
+        {/* 2. Country -> State -> City -> Radius Cascading Location Filter */}
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-12">
+          <div className="lg:col-span-2 space-y-1">
+            <label className="text-[11px] font-medium text-slate-400">Country (Onsite Scope)</label>
+            <select
+              value={countryCode}
+              onChange={(e) => handleCountryChange(e.target.value)}
+              className="w-full rounded-lg border border-slate-700 bg-[#0b0f17] px-2.5 py-2 text-xs text-slate-100 focus:border-cyan-400 focus:outline-none"
+            >
+              {Object.values(catalog).map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="lg:col-span-3 space-y-1">
+            <label className="text-[11px] font-medium text-slate-400">State / Province / UT</label>
+            <select
+              value={stateName}
+              onChange={(e) => handleStateChange(e.target.value)}
+              className="w-full rounded-lg border border-slate-700 bg-[#0b0f17] px-2.5 py-2 text-xs text-slate-100 focus:border-cyan-400 focus:outline-none"
+            >
+              <option value="">All States in {selectedCountryName}</option>
+              {availableStates.map((st) => (
+                <option key={st} value={st}>
+                  {st}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="lg:col-span-4 space-y-1">
+            <label className="text-[11px] font-medium text-slate-400">City / Area (or Type Custom City)</label>
             <div className="flex gap-1.5">
-              <div className="relative flex-1">
-                <MapPin className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-cyan-400" />
-                <input
-                  list="popular-city-hubs"
-                  value={cityAnchor}
-                  onChange={(e) => setCityAnchor(e.target.value)}
-                  placeholder="e.g. Mohali, Punjab or Bengaluru"
-                  className="w-full rounded-lg border border-slate-700 bg-[#0b0f17] pl-8 pr-3 py-2 text-xs text-slate-100 focus:border-cyan-400 focus:outline-none"
-                />
-                <datalist id="popular-city-hubs">
-                  {QUICK_LOCATION_HUBS.map((hub) => (
-                    <option key={hub} value={hub} />
-                  ))}
-                </datalist>
-              </div>
+              <select
+                value={
+                  availableCities.find((c) =>
+                    cityAnchor.toLowerCase().startsWith(c.toLowerCase())
+                  ) || "__custom"
+                }
+                onChange={(e) => {
+                  if (e.target.value !== "__custom") handleCitySelect(e.target.value);
+                }}
+                className="w-36 shrink-0 rounded-lg border border-slate-700 bg-[#0b0f17] px-2 py-2 text-xs text-slate-100 focus:border-cyan-400 focus:outline-none"
+              >
+                <option value="">All Cities</option>
+                {availableCities.map((ct) => (
+                  <option key={ct} value={ct}>
+                    {ct}
+                  </option>
+                ))}
+                <option value="__custom">Custom...</option>
+              </select>
+              <input
+                value={cityAnchor}
+                onChange={(e) => setCityAnchor(e.target.value)}
+                placeholder="City, State"
+                className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-[#0b0f17] px-2.5 py-2 text-xs text-slate-100 focus:border-cyan-400 focus:outline-none"
+              />
               <button
                 type="button"
                 onClick={handleDetectLocation}
@@ -751,13 +976,14 @@ export function SmartJobSplit({
                 className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-cyan-500/35 bg-cyan-500/10 px-2.5 py-2 text-xs font-medium text-cyan-300 hover:bg-cyan-500/20 disabled:opacity-50"
               >
                 <LocateFixed className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">{detectingLoc ? "Detecting..." : "Use GPS"}</span>
               </button>
             </div>
           </div>
 
-          <div className="md:col-span-3 space-y-1.5">
-            <label className="text-[11px] font-medium text-slate-400">Distance Radius</label>
+          <div className="lg:col-span-3 space-y-1">
+            <label className="text-[11px] font-medium text-slate-400">
+              Onsite Distance Radius
+            </label>
             <select
               value={radiusKm}
               onChange={(e) => setRadiusKm(Number(e.target.value))}
@@ -770,8 +996,11 @@ export function SmartJobSplit({
               ))}
             </select>
           </div>
+        </div>
 
-          <div className="md:col-span-4 space-y-1.5">
+        {/* 3. Workplace Mode + Remote Scope + Min Quality + Experience */}
+        <div className="grid gap-3 md:grid-cols-12 items-end">
+          <div className="md:col-span-4 space-y-1">
             <label className="text-[11px] font-medium text-slate-400">Workplace Mode</label>
             <div className="grid grid-cols-3 rounded-lg border border-slate-700 bg-[#0b0f17] p-0.5 text-xs">
               {(
@@ -796,12 +1025,55 @@ export function SmartJobSplit({
               ))}
             </div>
           </div>
+
+          <div className="md:col-span-3 space-y-1">
+            <label className="text-[11px] font-medium text-slate-400">Remote Region Scope</label>
+            <select
+              value={remoteScope}
+              onChange={(e) => setRemoteScope(e.target.value as "worldwide" | "country")}
+              className="w-full rounded-lg border border-slate-700 bg-[#0b0f17] px-2.5 py-2 text-xs text-slate-100"
+            >
+              <option value="worldwide">Worldwide Remote</option>
+              <option value="country">Remote in {selectedCountryName} Only</option>
+            </select>
+          </div>
+
+          <div className="md:col-span-3 space-y-1">
+            <label className="text-[11px] font-medium text-slate-400">Min Match Quality</label>
+            <select
+              value={minScore}
+              onChange={(e) => setMinScore(Number(e.target.value))}
+              className="w-full rounded-lg border border-slate-700 bg-[#0b0f17] px-2.5 py-2 text-xs text-slate-100"
+            >
+              <option value={65}>65%+ Quality Match (Clean)</option>
+              <option value={70}>70%+ Strong / Auto-Apply</option>
+              <option value={80}>80%+ Top Picks Only</option>
+              <option value={55}>55%+ Broader</option>
+              <option value={0}>Show All (Not Recommended)</option>
+            </select>
+          </div>
+
+          <div className="md:col-span-2 space-y-1">
+            <label className="text-[11px] font-medium text-slate-400">Max Experience</label>
+            <select
+              value={maxExp}
+              onChange={(e) => setMaxExp(e.target.value)}
+              className="w-full rounded-lg border border-slate-700 bg-[#0b0f17] px-2.5 py-2 text-xs text-slate-100"
+            >
+              <option value="">Any Exp</option>
+              <option value="1">0–1 yr (Fresher)</option>
+              <option value="2">0–2 yrs</option>
+              <option value="3">0–3 yrs</option>
+              <option value="5">0–5 yrs</option>
+              <option value="10">5–10 yrs</option>
+            </select>
+          </div>
         </div>
 
-        {/* Toggleable Extra PM Quality Filters */}
+        {/* 4. Employment Type + Toggleable Detailed PM Filters */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-2.5">
           <div className="flex flex-wrap items-center gap-1.5">
-            {["full-time", "internship", "contract"].map((emp) => {
+            {["full-time", "internship", "contract", "part-time"].map((emp) => {
               const active = employmentTypes.includes(emp);
               return (
                 <button
@@ -818,27 +1090,6 @@ export function SmartJobSplit({
                 </button>
               );
             })}
-            <select
-              value={minScore}
-              onChange={(e) => setMinScore(Number(e.target.value))}
-              className="rounded-md border border-slate-800 bg-[#0b0f17] px-2.5 py-1 text-[11px] text-slate-200"
-            >
-              <option value={0}>All Match Scores</option>
-              <option value={50}>Match 50%+</option>
-              <option value={70}>Match 70%+ (Auto-Apply)</option>
-              <option value={80}>Match 80%+ (Top)</option>
-            </select>
-            <select
-              value={maxExp}
-              onChange={(e) => setMaxExp(e.target.value)}
-              className="rounded-md border border-slate-800 bg-[#0b0f17] px-2.5 py-1 text-[11px] text-slate-200"
-            >
-              <option value="">Any Experience</option>
-              <option value="1">0–1 yr (Fresher)</option>
-              <option value="2">0–2 yrs</option>
-              <option value="3">0–3 yrs</option>
-              <option value="5">0–5 yrs</option>
-            </select>
           </div>
 
           <button
@@ -847,7 +1098,7 @@ export function SmartJobSplit({
             className="inline-flex items-center gap-1 text-xs text-sky-400 hover:text-sky-300"
           >
             <Filter className="h-3.5 w-3.5" />
-            {showAdvanced ? "Hide PM Filters" : "More PM Filters"}
+            {showAdvanced ? "Hide Extra Filters" : "More Filters (Salary, Exclusions, Freshness)"}
           </button>
         </div>
 
@@ -855,12 +1106,12 @@ export function SmartJobSplit({
           <div className="grid gap-3 rounded-xl border border-slate-800 bg-[#070b16] p-3 sm:grid-cols-4">
             <div className="sm:col-span-2">
               <label className="mb-1 block text-[11px] text-slate-400">
-                Excluded Roles (comma-separated)
+                Excluded Roles / Keywords (comma-separated)
               </label>
               <Input
                 value={excludedRolesText}
                 onChange={(e) => setExcludedRolesText(e.target.value)}
-                placeholder="Staff, Principal, Manager, PhD"
+                placeholder="e.g. PHP, WordPress, Kernel, Support, BPO"
                 className="text-xs"
               />
             </div>
@@ -872,24 +1123,35 @@ export function SmartJobSplit({
                 className="w-full rounded-lg border border-slate-700 bg-[#0b0f17] px-2.5 py-2 text-xs text-slate-200"
               >
                 <option value="">Anytime</option>
+                <option value="1">Last 24 hours</option>
                 <option value="7">Last 7 days</option>
                 <option value="14">Last 14 days</option>
                 <option value="30">Last 30 days</option>
               </select>
             </div>
             <div className="flex flex-col justify-between gap-2">
-              <div>
-                <label className="mb-1 block text-[11px] text-slate-400">
-                  Auto-Apply Threshold %
-                </label>
-                <Input
-                  type="number"
-                  min={40}
-                  max={95}
-                  value={autoApplyMinScore}
-                  onChange={(e) => setAutoApplyMinScore(Number(e.target.value) || 70)}
-                  className="text-xs"
-                />
+              <div className="grid grid-cols-2 gap-1.5">
+                <div>
+                  <label className="mb-1 block text-[10px] text-slate-400">Min Salary</label>
+                  <Input
+                    type="number"
+                    placeholder="e.g. 600000"
+                    value={minSalary}
+                    onChange={(e) => setMinSalary(e.target.value)}
+                    className="text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[10px] text-slate-400">Auto-Apply %</label>
+                  <Input
+                    type="number"
+                    min={50}
+                    max={95}
+                    value={autoApplyMinScore}
+                    onChange={(e) => setAutoApplyMinScore(Number(e.target.value) || 70)}
+                    className="text-xs"
+                  />
+                </div>
               </div>
               <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-300">
                 <input
@@ -913,7 +1175,7 @@ export function SmartJobSplit({
         )}
       </Card>
 
-      {/* Mobile Tab Switcher between Remote Jobs & Nearby Onsite Jobs */}
+      {/* Mobile Tab Switcher */}
       {workplaceMode === "both" && (
         <div className="grid grid-cols-2 gap-2 xl:hidden">
           <button
@@ -938,12 +1200,12 @@ export function SmartJobSplit({
             }`}
           >
             <MapPin className="h-4 w-4" />
-            Nearby Onsite ({splitData?.nearby_total ?? 0})
+            Onsite in {selectedCountryName} ({splitData?.nearby_total ?? 0})
           </button>
         </div>
       )}
 
-      {/* Dual-Pane Workspace: Remote Jobs (Left) vs Nearby Onsite Jobs (Right) */}
+      {/* Dual-Pane Workspace */}
       <div
         className={`grid gap-5 ${
           workplaceMode === "both" ? "xl:grid-cols-2" : "grid-cols-1"
@@ -969,7 +1231,11 @@ export function SmartJobSplit({
                         {splitData?.remote_total ?? 0}
                       </Badge>
                     </div>
-                    <p className="text-xs text-slate-400">Work from anywhere 🌐</p>
+                    <p className="text-xs text-slate-400">
+                      {remoteScope === "country"
+                        ? `Remote roles in ${selectedCountryName} · ≥ ${minScore}% match`
+                        : `Work from anywhere 🌐 · ≥ ${minScore}% match`}
+                    </p>
                   </div>
                 </div>
                 <Link
@@ -982,33 +1248,23 @@ export function SmartJobSplit({
 
               {splitLoading ? (
                 <div className="py-10 text-center text-xs text-slate-400">
-                  Loading remote matches...
+                  Finding quality remote matches...
                 </div>
               ) : remoteJobs.length === 0 ? (
-                <div className="rounded-xl border border-slate-800 bg-[#080c18] p-6 text-center space-y-2">
+                <div className="rounded-xl border border-slate-800 bg-[#080c18] p-6 text-center space-y-2.5">
                   <p className="text-xs text-slate-300">
-                    No remote jobs match your current filters.
+                    No remote jobs matched your selected roles above {minScore}% right now.
                   </p>
-                  <div className="flex justify-center gap-2">
-                    <Button
-                      variant="secondary"
-                      onClick={() => {
-                        setMinScore(0);
-                        setStrictRoleFilter(false);
-                        setHasSalaryOnly(false);
-                      }}
-                      className="text-xs"
-                    >
-                      Reset Strict Filters
-                    </Button>
+                  <div className="flex flex-wrap justify-center gap-2">
                     <Button onClick={() => savePrefsMutation.mutate(true)} className="text-xs">
-                      Find Remote Jobs
+                      <Bot className="h-3.5 w-3.5" />
+                      Find Live Remote Jobs
                     </Button>
                   </div>
                 </div>
               ) : (
                 <div className="space-y-2.5 max-h-[540px] overflow-y-auto pr-1">
-                  {remoteJobs.slice(0, 6).map((job) => (
+                  {remoteJobs.slice(0, 8).map((job) => (
                     <JobSplitCard
                       key={job.id}
                       job={job}
@@ -1025,20 +1281,20 @@ export function SmartJobSplit({
                 <Rocket className="h-4 w-4" />
               </div>
               <div>
-                <div className="font-semibold text-white">Remote jobs are tailored for you!</div>
+                <div className="font-semibold text-white">Filtered strictly to your choices</div>
                 <div className="text-[11px] text-slate-400">
-                  Targeting:{" "}
+                  Roles:{" "}
                   <span className="text-sky-300">
-                    {targetRoles.slice(0, 3).join(", ") || "All Software/AI Roles"}
+                    {targetRoles.slice(0, 3).join(", ") || "Resume Roles"}
                   </span>{" "}
-                  · Auto-apply ≥ {autoApplyMinScore}%
+                  · Quality floor ≥ {minScore}%
                 </div>
               </div>
             </div>
           </Card>
         )}
 
-        {/* RIGHT PANE: Nearby Onsite & Hybrid Jobs */}
+        {/* RIGHT PANE: Country-Isolated Nearby Onsite & Hybrid Jobs */}
         {workplaceMode !== "remote" && (
           <Card
             className={`${
@@ -1058,55 +1314,24 @@ export function SmartJobSplit({
                         {splitData?.nearby_total ?? 0}
                       </Badge>
                     </div>
-                    <p className="text-xs text-slate-400">Work close to you (Onsite &amp; Hybrid)</p>
+                    <p className="text-xs text-slate-400">
+                      {selectedCountryName} only · Onsite &amp; Hybrid within{" "}
+                      {radiusKm === -1
+                        ? stateName || "State"
+                        : radiusKm === 0
+                          ? selectedCountryName
+                          : `${radiusKm} km`}
+                    </p>
                   </div>
                 </div>
                 <Link
-                  href={`/jobs?workplace=onsite_hybrid&location=${encodeURIComponent(cityAnchor)}&radius_km=${radiusKm}`}
+                  href={`/jobs?workplace=onsite_hybrid&country=${encodeURIComponent(countryCode)}&state=${encodeURIComponent(stateName)}&location=${encodeURIComponent(cityAnchor)}&radius_km=${radiusKm}`}
                   className="inline-flex items-center gap-1 rounded-lg border border-indigo-400/35 bg-indigo-500/15 px-3 py-1.5 text-xs font-semibold text-indigo-200 hover:bg-indigo-500/25"
                 >
                   View All <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
               </div>
 
-              {/* Inline City + Distance Quick Switcher matching mockup */}
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-[#0a0f1f] px-2.5 py-1.5 text-slate-200">
-                  <MapPin className="h-3.5 w-3.5 text-cyan-400" />
-                  <select
-                    value={QUICK_LOCATION_HUBS.includes(cityAnchor) ? cityAnchor : "__custom"}
-                    onChange={(e) => {
-                      if (e.target.value !== "__custom") setCityAnchor(e.target.value);
-                    }}
-                    className="bg-transparent text-xs font-medium text-slate-100 focus:outline-none"
-                  >
-                    {!QUICK_LOCATION_HUBS.includes(cityAnchor) && (
-                      <option value="__custom" className="bg-[#0b0f17]">
-                        {cityAnchor}
-                      </option>
-                    )}
-                    {QUICK_LOCATION_HUBS.map((hub) => (
-                      <option key={hub} value={hub} className="bg-[#0b0f17]">
-                        {hub}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <select
-                  value={radiusKm}
-                  onChange={(e) => setRadiusKm(Number(e.target.value))}
-                  className="rounded-lg border border-slate-700/80 bg-[#0a0f1f] px-2.5 py-1.5 text-xs font-medium text-slate-200 focus:outline-none"
-                >
-                  {RADIUS_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value} className="bg-[#0b0f17]">
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Interactive Nearby Radar Map */}
               <NearbyRadarMap
                 cityAnchor={splitData?.city_anchor || cityAnchor}
                 radiusKm={radiusKm}
@@ -1115,43 +1340,52 @@ export function SmartJobSplit({
 
               {splitLoading ? (
                 <div className="py-8 text-center text-xs text-slate-400">
-                  Scanning nearby onsite &amp; hybrid roles...
+                  Scanning {selectedCountryName} onsite &amp; hybrid roles...
                 </div>
               ) : nearbyJobs.length === 0 ? (
                 <div className="rounded-xl border border-slate-800 bg-[#080c18] p-5 text-center space-y-2.5">
                   <div className="text-xs font-medium text-slate-200">
-                    No onsite or hybrid jobs within{" "}
-                    {radiusKm > 0 ? `${radiusKm} km of ${cityAnchor}` : cityAnchor} right now.
+                    No {selectedCountryName} onsite/hybrid jobs matched your roles (≥ {minScore}%) near{" "}
+                    {cityAnchor || stateName || selectedCountryName} yet.
                   </div>
                   <p className="text-[11px] text-slate-400">
-                    {splitData?.onsite_pool_total
-                      ? `${splitData.onsite_pool_total} onsite/hybrid jobs exist in other hubs. Expand radius or run live discovery for ${cityAnchor}.`
-                      : `Click below to launch your agent to discover jobs near ${cityAnchor}.`}
+                    International jobs outside {selectedCountryName} are strictly hidden. Click below
+                    to search live {selectedCountryName} local listings for{" "}
+                    {cityAnchor.split(",")[0] || stateName}!
                   </p>
                   <div className="flex flex-wrap justify-center gap-2">
-                    {radiusKm > 0 && (
+                    {radiusKm > 0 && radiusKm < 150 && (
                       <Button
                         variant="secondary"
-                        onClick={() => setRadiusKm(0)}
+                        onClick={() => setRadiusKm(150)}
                         className="text-xs"
                       >
                         <Compass className="h-3.5 w-3.5" />
-                        Show All Onsite Hubs ({splitData?.onsite_pool_total ?? 0})
+                        Expand to 150 km
                       </Button>
                     )}
+                    <Button
+                      variant="secondary"
+                      onClick={() => setRadiusKm(-1)}
+                      className="text-xs"
+                    >
+                      Whole {stateName || "State"}
+                    </Button>
                     <Button
                       onClick={() => savePrefsMutation.mutate(true)}
                       disabled={savePrefsMutation.isPending}
                       className="text-xs"
                     >
                       <Bot className="h-3.5 w-3.5" />
-                      Discover {cityAnchor.split(",")[0]} Jobs
+                      {savePrefsMutation.isPending
+                        ? "Searching..."
+                        : `Search Live ${cityAnchor.split(",")[0] || selectedCountryName} Jobs`}
                     </Button>
                   </div>
                 </div>
               ) : (
                 <div className="space-y-2.5 max-h-[360px] overflow-y-auto pr-1">
-                  {nearbyJobs.slice(0, 6).map((job) => (
+                  {nearbyJobs.slice(0, 8).map((job) => (
                     <JobSplitCard
                       key={job.id}
                       job={job}
@@ -1175,7 +1409,7 @@ export function SmartJobSplit({
           <div>
             <div className="text-sm font-semibold text-white">Your Job Hunt, Fully Automated</div>
             <div className="text-xs text-slate-400">
-              Smart filters synced to Neon DB, instant ATS tailoring, email &amp; Playwright auto-apply.
+              Country-isolated onsite search, tailored resumes &amp; instant inbox receipts.
             </div>
           </div>
         </div>

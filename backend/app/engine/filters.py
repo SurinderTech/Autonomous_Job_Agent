@@ -1,6 +1,10 @@
 from dataclasses import dataclass
 
-from app.engine.geo import classify_workplace, matches_location_within_radius
+from app.engine.geo import (
+    classify_workplace,
+    infer_location_country_and_state,
+    matches_onsite_location,
+)
 from app.models.entities import CandidateProfile, Job, JobPreference
 
 
@@ -63,17 +67,28 @@ def evaluate_deterministic_filters(
         )
 
     job_workplace = classify_workplace(job.workplace_type, job.location, job.title)
-    preferred_locs = [loc.strip() for loc in (preferences.preferred_locations or []) if loc and loc.strip()]
-    radius_km = getattr(preferences, "max_distance_km", 30)
-    if preferred_locs and job_workplace != "remote" and job.location:
+    preferred_locs = [
+        loc.strip() for loc in (preferences.preferred_locations or []) if loc and loc.strip()
+    ]
+    preferred_country = getattr(preferences, "preferred_country", None)
+    preferred_state = getattr(preferences, "preferred_state", None)
+    radius_km = getattr(preferences, "max_distance_km", 100)
+    if (preferred_locs or preferred_country) and job_workplace != "remote" and job.location:
         if any(
-            matches_location_within_radius(anchor, job.location, job_workplace, radius_km)[0]
-            for anchor in preferred_locs
+            matches_onsite_location(
+                anchor_country=preferred_country or (infer_location_country_and_state(anchor)[0] or "ALL"),
+                anchor_state=preferred_state or infer_location_country_and_state(anchor)[1],
+                anchor_city=anchor,
+                job_location=job.location,
+                workplace=job_workplace,
+                radius_km=radius_km if radius_km is not None else 100,
+            )[0]
+            for anchor in (preferred_locs or [""])
         ):
             return FilterResult(True, None)
         return FilterResult(
             False,
-            f"Location '{job.location}' outside preferred radius ({radius_km} km of {', '.join(preferred_locs)})",
+            f"Location '{job.location}' outside preferred region/radius",
         )
 
     return FilterResult(True, None)

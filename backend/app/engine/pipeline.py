@@ -32,6 +32,8 @@ async def process_normalized_jobs_for_users(
     normalized_jobs: list[NormalizedJob],
     source_id: str | None = None,
     monitor_id: str | None = None,
+    target_user_ids: list[str] | None = None,
+    skip_llm: bool = False,
 ) -> dict[str, int]:
     """Deduplicate normalized jobs, match against active users, and dispatch alerts."""
     created_jobs: list[Job] = []
@@ -49,7 +51,10 @@ async def process_normalized_jobs_for_users(
     if not created_jobs:
         return {"created": 0, "deduplicated": dedup_count, "matches": 0, "alerts": 0}
 
-    users = (await db.scalars(select(User).where(User.is_active.is_(True)))).all()
+    user_stmt = select(User).where(User.is_active.is_(True))
+    if target_user_ids:
+        user_stmt = user_stmt.where(User.id.in_(target_user_ids))
+    users = (await db.scalars(user_stmt)).all()
     match_count = 0
     alert_count = 0
 
@@ -86,18 +91,22 @@ async def process_normalized_jobs_for_users(
             await evaluate_job_match(job, profile, skills_list, prefs, allow_llm=False)
             for job in pending_jobs
         ]
-        top_llm_indices = {
-            idx
-            for idx, _ in sorted(
-                (
-                    (idx, res.overall_score)
-                    for idx, res in enumerate(det_results)
-                    if res.passed_deterministic_filter and res.overall_score >= 45
-                ),
-                key=lambda pair: pair[1],
-                reverse=True,
-            )[:10]
-        }
+        top_llm_indices = (
+            set()
+            if skip_llm
+            else {
+                idx
+                for idx, _ in sorted(
+                    (
+                        (idx, res.overall_score)
+                        for idx, res in enumerate(det_results)
+                        if res.passed_deterministic_filter and res.overall_score >= 45
+                    ),
+                    key=lambda pair: pair[1],
+                    reverse=True,
+                )[:10]
+            }
+        )
         if top_llm_indices:
             sem = asyncio.Semaphore(5)
 
@@ -190,6 +199,8 @@ async def run_source_crawl(
     db: AsyncSession,
     source: JobSource,
     monitor_id: str | None = None,
+    target_user_ids: list[str] | None = None,
+    skip_llm: bool = False,
 ) -> CrawlRun:
     """Execute one crawl run for a JobSource across its enabled SourceMonitors (or a single monitor)."""
     start = time.monotonic()
@@ -222,7 +233,13 @@ async def run_source_crawl(
         try:
             items = await adapter.fetch_jobs("")
             total_fetched += len(items)
-            stats = await process_normalized_jobs_for_users(db, items, source_id=source.id)
+            stats = await process_normalized_jobs_for_users(
+                db,
+                items,
+                source_id=source.id,
+                target_user_ids=target_user_ids,
+                skip_llm=skip_llm,
+            )
             total_created += stats["created"]
             total_deduplicated += stats["deduplicated"]
         except Exception as exc:
@@ -238,7 +255,12 @@ async def run_source_crawl(
             )
             total_fetched += len(items)
             stats = await process_normalized_jobs_for_users(
-                db, items, source_id=source.id, monitor_id=monitor.id
+                db,
+                items,
+                source_id=source.id,
+                monitor_id=monitor.id,
+                target_user_ids=target_user_ids,
+                skip_llm=skip_llm,
             )
             total_created += stats["created"]
             total_deduplicated += stats["deduplicated"]

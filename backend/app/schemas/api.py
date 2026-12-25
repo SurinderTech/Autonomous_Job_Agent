@@ -108,7 +108,10 @@ class PreferencesUpdate(BaseModel):
     min_salary: int | None = Field(default=None, ge=0)
     salary_currency: str = "INR"
     max_experience_years: float | None = Field(default=None, ge=0.0, le=50.0)
-    max_distance_km: int = Field(default=30, ge=0, le=5000)
+    max_distance_km: int = Field(default=100, ge=-1, le=5000)
+    preferred_country: str = Field(default="IN", max_length=16)
+    preferred_state: str | None = Field(default=None, max_length=120)
+    remote_scope: str = Field(default="worldwide", max_length=32)
     auto_apply_min_score: float = Field(default=70.0, ge=0.0, le=100.0)
     auto_apply_enabled: bool = True
     has_salary_only: bool = False
@@ -130,7 +133,9 @@ class PreferencesUpdate(BaseModel):
 class LocationsUpdate(BaseModel):
     preferred_locations: list[str]
     workplace_types: list[str] | None = None
-    max_distance_km: int | None = Field(default=None, ge=0, le=5000)
+    max_distance_km: int | None = Field(default=None, ge=-1, le=5000)
+    preferred_country: str | None = None
+    preferred_state: str | None = None
 
 
 class DetectLocationRequest(BaseModel):
@@ -188,6 +193,9 @@ class NearbyMapPoint(BaseModel):
 
 class JobsSplitResponse(BaseModel):
     city_anchor: str
+    city_country: str = "IN"
+    city_state: str | None = None
+    remote_scope: str = "worldwide"
     anchor_lat: float | None = None
     anchor_lon: float | None = None
     radius_km: int

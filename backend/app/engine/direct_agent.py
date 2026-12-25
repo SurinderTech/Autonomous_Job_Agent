@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime, timezone
 import json
 import re
@@ -584,11 +585,14 @@ async def run_autonomous_discovery(
     loc = (location or "").strip()
     if not loc and prefs and prefs.preferred_locations:
         loc = prefs.preferred_locations[0]
+    if not loc and prefs and getattr(prefs, "preferred_state", None):
+        loc = str(prefs.preferred_state)
     if not loc and profile and profile.location:
         loc = profile.location
 
-    radius_km = getattr(prefs, "max_distance_km", 30) if prefs else 30
-    nearby_cities = get_nearby_search_cities(loc, radius_km=radius_km)
+    pref_country = (getattr(prefs, "preferred_country", None) or "IN") if prefs else "IN"
+    radius_km = getattr(prefs, "max_distance_km", 100) if prefs else 100
+    nearby_cities = get_nearby_search_cities(loc, radius_km=radius_km if radius_km > 0 else 100)
 
     sources = (await db.scalars(select(JobSource).where(JobSource.is_enabled.is_(True)))).all()
     if source_adapters:
@@ -604,24 +608,72 @@ async def run_autonomous_discovery(
     polled_sources = 0
 
     # 1. Dynamic Local Onsite & Role-Specific Live Search (Google Jobs, Adzuna, Jooble, Firecrawl)
-    search_locations = nearby_cities[:2] if nearby_cities else ([loc] if loc else ["Remote"])
+    search_locations = nearby_cities[:2] if nearby_cities else ([loc] if loc else ["Mohali, Punjab"])
     primary_role = search_terms[0]
 
-    async def _run_dynamic_adapter_search(
+    async def _fetch_adapter_task(
         adapter_name: str, query_text: str, city_arg: str | None = None
-    ) -> None:
-        nonlocal total_fetched, total_created, total_deduplicated, polled_sources
-        src_obj = sources_by_adapter.get(adapter_name)
-        if src_obj is None:
-            return
+    ) -> tuple[str, str | None, list[Any], str | None]:
         try:
             adapter = get_source_adapter(adapter_name)
             kwargs: dict[str, Any] = {"limit": 15}
             if city_arg and city_arg.lower() != "remote":
                 kwargs["location"] = city_arg
+            if pref_country and pref_country != "ALL":
+                kwargs["country"] = pref_country.lower()
             items = await adapter.fetch_jobs(query_text, **kwargs)
+            return adapter_name, city_arg, items, None
+        except Exception as exc:
+            logger.warning(f"Dynamic search {adapter_name} ({query_text} @ {city_arg}) failed: {exc}")
+            return adapter_name, city_arg, [], str(exc)[:300]
+
+    fetch_tasks: list[Any] = []
+    if settings.SERPAPI_API_KEY and "google_jobs" in sources_by_adapter:
+        for city_target in search_locations[:2]:
+            for role_q in search_terms[:2]:
+                fetch_tasks.append(_fetch_adapter_task("google_jobs", role_q, city_target))
+
+    if settings.ADZUNA_APP_ID and settings.ADZUNA_APP_KEY and "adzuna" in sources_by_adapter:
+        for city_target in search_locations[:2]:
+            fetch_tasks.append(_fetch_adapter_task("adzuna", primary_role, city_target))
+
+    if settings.JOOBLE_API_KEY and "jooble" in sources_by_adapter:
+        fetch_tasks.append(_fetch_adapter_task("jooble", primary_role, search_locations[0]))
+
+    if settings.FIRECRAWL_API_KEY and "firecrawl" in sources_by_adapter:
+        city_hint = search_locations[0]
+        fc_query = f'"{primary_role}" "{city_hint.split(",")[0]}" jobs hiring apply'
+        fetch_tasks.append(_fetch_adapter_task("firecrawl", fc_query, city_hint))
+
+    if fetch_tasks:
+        fetched_batches = await asyncio.gather(*fetch_tasks)
+        for adapter_name, city_arg, items, err in fetched_batches:
+            src_obj = sources_by_adapter.get(adapter_name)
+            if src_obj is None:
+                continue
+            if err:
+                steps.append(
+                    {
+                        "step": len(steps) + 1,
+                        "source": f"{src_obj.name} ({city_arg or 'Global'})",
+                        "adapter": adapter_name,
+                        "status": "failed",
+                        "jobs_fetched": 0,
+                        "jobs_created": 0,
+                        "jobs_deduplicated": 0,
+                        "duration_ms": None,
+                        "error": err,
+                    }
+                )
+                continue
             total_fetched += len(items)
-            stats = await process_normalized_jobs_for_users(db, items, source_id=src_obj.id)
+            stats = await process_normalized_jobs_for_users(
+                db,
+                items,
+                source_id=src_obj.id,
+                target_user_ids=[user.id],
+                skip_llm=True,
+            )
             total_created += stats["created"]
             total_deduplicated += stats["deduplicated"]
             polled_sources += 1
@@ -638,41 +690,8 @@ async def run_autonomous_discovery(
                     "error": None,
                 }
             )
-        except Exception as exc:
-            logger.warning(f"Dynamic search {adapter_name} ({query_text} @ {city_arg}) failed: {exc}")
-            steps.append(
-                {
-                    "step": len(steps) + 1,
-                    "source": f"{src_obj.name} ({city_arg or 'Global'})",
-                    "adapter": adapter_name,
-                    "status": "failed",
-                    "jobs_fetched": 0,
-                    "jobs_created": 0,
-                    "jobs_deduplicated": 0,
-                    "duration_ms": None,
-                    "error": str(exc)[:300],
-                }
-            )
 
-    if settings.SERPAPI_API_KEY and "google_jobs" in sources_by_adapter:
-        for city_target in search_locations[:2]:
-            for role_q in search_terms[:2]:
-                await _run_dynamic_adapter_search("google_jobs", role_q, city_target)
-
-    if settings.ADZUNA_APP_ID and settings.ADZUNA_APP_KEY and "adzuna" in sources_by_adapter:
-        for city_target in search_locations[:2]:
-            await _run_dynamic_adapter_search("adzuna", primary_role, city_target)
-
-    if settings.JOOBLE_API_KEY and "jooble" in sources_by_adapter:
-        for city_target in search_locations[:1]:
-            await _run_dynamic_adapter_search("jooble", primary_role, city_target)
-
-    if settings.FIRECRAWL_API_KEY and "firecrawl" in sources_by_adapter:
-        city_hint = search_locations[0]
-        fc_query = f'"{primary_role}" "{city_hint.split(",")[0]}" jobs hiring apply'
-        await _run_dynamic_adapter_search("firecrawl", fc_query, city_hint)
-
-    # 2. Poll configured ATS company boards & zero-key global remote feeds
+    # 2. Poll configured ATS company boards & zero-key global remote feeds (fast single-user scoring)
     for src in sources:
         if src.adapter_type.lower() in {"google_jobs", "adzuna", "jooble", "firecrawl"}:
             continue
@@ -697,7 +716,9 @@ async def run_autonomous_discovery(
             monitor_count = ["created"]
         if not monitor_count and src.adapter_type not in {"arbeitnow", "remotive", "remoteok"}:
             continue
-        run = await run_source_crawl(db, src)
+        run = await run_source_crawl(
+            db, src, target_user_ids=[user.id], skip_llm=True
+        )
         polled_sources += 1
         total_fetched += run.jobs_fetched
         total_created += run.jobs_created

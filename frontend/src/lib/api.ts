@@ -133,6 +133,9 @@ export interface PreferencesData {
   salary_currency: string;
   max_experience_years: number | null;
   max_distance_km: number;
+  preferred_country?: string;
+  preferred_state?: string | null;
+  remote_scope?: string;
   auto_apply_min_score: number;
   auto_apply_enabled: boolean;
   has_salary_only: boolean;
@@ -140,8 +143,17 @@ export interface PreferencesData {
   scoring_weights?: Record<string, number>;
 }
 
+export interface LocationCatalogCountry {
+  name: string;
+  code: string;
+  states: Record<string, string[]>;
+}
+
 export interface JobsSplitResponse {
   city_anchor: string;
+  city_country?: string;
+  city_state?: string | null;
+  remote_scope?: string;
   anchor_lat: number | null;
   anchor_lon: number | null;
   radius_km: number;

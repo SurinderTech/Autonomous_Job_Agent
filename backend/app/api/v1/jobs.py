@@ -10,7 +10,9 @@ from app.engine.geo import (
     classify_workplace,
     estimate_distance_km,
     get_job_map_point,
+    infer_location_country_and_state,
     matches_location_within_radius,
+    matches_onsite_location,
     resolve_city_coordinates,
 )
 from app.engine.role_intelligence import (
@@ -152,8 +154,10 @@ async def list_jobs(
     role: str | None = Query(default=None),
     source: str | None = Query(default=None),
     workplace_type: str | None = Query(default=None),
+    country: str | None = Query(default=None),
+    state: str | None = Query(default=None),
     location: str | None = Query(default=None),
-    radius_km: int | None = Query(default=None, ge=0, le=5000),
+    radius_km: int | None = Query(default=None, ge=-1, le=5000),
     employment_type: str | None = Query(default=None),
     max_experience_years: float | None = Query(default=None, ge=0, le=50),
     has_salary_only: bool = Query(default=False),
@@ -246,9 +250,21 @@ async def list_jobs(
 
         dist_km: float | None = None
         if wp != "remote":
-            if anchor_loc and radius_km is not None and radius_km > 0:
-                ok_near, dist_km = matches_location_within_radius(
-                    anchor_loc, job.location, wp, radius_km
+            if country or state or (anchor_loc and radius_km is not None):
+                target_cc = (
+                    (country or "").strip().upper()
+                    or (getattr(prefs, "preferred_country", None) if prefs else None)
+                    or infer_location_country_and_state(anchor_loc)[0]
+                    or "IN"
+                )
+                target_st = state or (getattr(prefs, "preferred_state", None) if prefs else None)
+                ok_near, dist_km = matches_onsite_location(
+                    anchor_country=target_cc,
+                    anchor_state=target_st,
+                    anchor_city=anchor_loc,
+                    job_location=job.location,
+                    workplace=wp,
+                    radius_km=radius_km if radius_km is not None else 100,
                 )
                 if not ok_near:
                     continue
@@ -283,12 +299,15 @@ async def list_jobs(
 @router.get("/split", response_model=JobsSplitResponse)
 async def list_jobs_split(
     role: str | None = Query(default=None),
+    country: str | None = Query(default=None),
+    state: str | None = Query(default=None),
     location: str | None = Query(default=None),
-    radius_km: int | None = Query(default=None, ge=0, le=5000),
+    radius_km: int | None = Query(default=None, ge=-1, le=5000),
+    remote_scope: str | None = Query(default=None),
     workplace_mode: str | None = Query(default=None),
     employment_type: str | None = Query(default=None),
     max_experience_years: float | None = Query(default=None, ge=0, le=50),
-    min_score: float = Query(default=0.0, ge=0, le=100),
+    min_score: float = Query(default=65.0, ge=0, le=100),
     has_salary_only: bool | None = Query(default=None),
     recent_days: int | None = Query(default=None, ge=1, le=365),
     strict_roles: bool = Query(default=False),
@@ -297,7 +316,7 @@ async def list_jobs_split(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> JobsSplitResponse:
-    """Return jobs cleanly separated into Remote Jobs vs Nearby Onsite/Hybrid Jobs, filtered by resume role intelligence."""
+    """Return jobs cleanly separated into Remote Jobs vs Nearby Onsite/Hybrid Jobs with strict country isolation and quality gating."""
     prefs = await db.scalar(select(JobPreference).where(JobPreference.user_id == current_user.id))
     profile = await db.scalar(
         select(CandidateProfile).where(CandidateProfile.user_id == current_user.id)
@@ -313,11 +332,33 @@ async def list_jobs_split(
         or (profile.location if profile and profile.location else "")
         or "Mohali, Punjab"
     )
-    anchor_coords = resolve_city_coordinates(city_anchor)
+    inferred_cc, inferred_st = infer_location_country_and_state(city_anchor)
+    city_country = (
+        (country or "").strip().upper()
+        or (getattr(prefs, "preferred_country", None) or "").strip().upper()
+        or inferred_cc
+        or "IN"
+    )
+    city_state = (
+        (state or "").strip()
+        or (getattr(prefs, "preferred_state", None) or "").strip()
+        or inferred_st
+        or None
+    )
+    anchor_full = ", ".join(p for p in [city_anchor, city_state] if p and p.lower() not in city_anchor.lower()) or city_anchor
+    anchor_coords = resolve_city_coordinates(anchor_full)
     effective_radius = (
         radius_km
         if radius_km is not None
-        else (getattr(prefs, "max_distance_km", 30) if prefs else 30)
+        else (
+            prefs.max_distance_km
+            if prefs and getattr(prefs, "max_distance_km", None) is not None
+            else 100
+        )
+    )
+    effective_remote_scope = (
+        (remote_scope or "").strip().lower()
+        or (getattr(prefs, "remote_scope", None) or "worldwide").strip().lower()
     )
 
     if workplace_mode in {"both", "remote", "onsite"}:
@@ -404,12 +445,31 @@ async def list_jobs_split(
             filtered_irrelevant_count += 1
             continue
         if intelligent_only:
-            aligned, _ = evaluate_job_role_alignment(job, intent, existing_match=match)
+            aligned, _ = evaluate_job_role_alignment(job, intent, existing_match=None)
             if not aligned:
                 filtered_irrelevant_count += 1
                 continue
 
-        if min_score > 0 and (match is None or match.overall_score < min_score):
+        eff_score = match.overall_score if match else None
+        if (
+            match is not None
+            and not match.passed_deterministic_filter
+            and (match.filter_rejection_reason or "").startswith("Location ")
+        ):
+            # Re-score cleanly when user dynamically switches country/state/radius in the filter UI
+            from app.engine.matcher import _score_deterministic, compute_semantic_similarity, _normalize_weights
+
+            weights = _normalize_weights(prefs.scoring_weights if prefs else None)
+            cand_text = " ".join(
+                [profile.headline if profile else "", " ".join(s.name for s in skills), " ".join(intent.target_roles)]
+            )
+            job_text = f"{job.title} {job.company} {job.location or ''} {' '.join(job.required_skills or [])}"
+            sim = compute_semantic_similarity(cand_text, job_text)
+            ratios, _, _, _ = _score_deterministic(job, profile, skills, prefs, sim)
+            ratios["location_preference"] = 1.0
+            eff_score = round(min(100.0, max(0.0, sum(ratios[k] * weights[k] for k in weights))), 1)
+
+        if min_score > 0 and (eff_score is None or eff_score < min_score):
             continue
 
         wp = classify_workplace(job.workplace_type, job.location, job.title)
@@ -417,6 +477,11 @@ async def list_jobs_split(
         current_status = tracking.get(job.id, "new")
 
         if wp == "remote":
+            if effective_remote_scope == "country" and city_country != "ALL":
+                job_cc, _ = infer_location_country_and_state(job.location)
+                if job_cc is not None and job_cc != city_country:
+                    filtered_irrelevant_count += 1
+                    continue
             summary = _build_job_summary(
                 job,
                 match=match,
@@ -430,8 +495,13 @@ async def list_jobs_split(
             remote_items.append(summary)
         else:
             onsite_pool_total += 1
-            is_near, dist_km = matches_location_within_radius(
-                city_anchor, job.location, wp, effective_radius
+            is_near, dist_km = matches_onsite_location(
+                anchor_country=city_country,
+                anchor_state=city_state,
+                anchor_city=city_anchor,
+                job_location=job.location,
+                workplace=wp,
+                radius_km=effective_radius,
             )
             if is_near:
                 summary = _build_job_summary(
@@ -445,7 +515,7 @@ async def list_jobs_split(
                     auto_apply_enabled=auto_enabled,
                 )
                 nearby_items.append(summary)
-                pt = get_job_map_point(city_anchor, job.location)
+                pt = get_job_map_point(anchor_full, job.location)
                 if pt is not None and len(map_points) < 12:
                     map_points.append(
                         NearbyMapPoint(
@@ -491,6 +561,9 @@ async def list_jobs_split(
 
     return JobsSplitResponse(
         city_anchor=city_anchor,
+        city_country=city_country,
+        city_state=city_state,
+        remote_scope=effective_remote_scope,
         anchor_lat=anchor_coords[1] if anchor_coords else None,
         anchor_lon=anchor_coords[2] if anchor_coords else None,
         radius_km=effective_radius,

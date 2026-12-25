@@ -120,7 +120,14 @@ async def get_dashboard_overview(
             "workplace_types": prefs.workplace_types if prefs else ["remote", "hybrid", "onsite"],
             "employment_types": prefs.employment_types if prefs else ["full-time", "internship"],
             "max_experience_years": prefs.max_experience_years if prefs else None,
-            "max_distance_km": getattr(prefs, "max_distance_km", 30) if prefs else 30,
+            "max_distance_km": (
+                prefs.max_distance_km
+                if prefs and getattr(prefs, "max_distance_km", None) is not None
+                else 100
+            ),
+            "preferred_country": getattr(prefs, "preferred_country", "IN") if prefs else "IN",
+            "preferred_state": getattr(prefs, "preferred_state", None) if prefs else None,
+            "remote_scope": getattr(prefs, "remote_scope", "worldwide") if prefs else "worldwide",
             "auto_apply_min_score": float(getattr(prefs, "auto_apply_min_score", 70.0) or 70.0) if prefs else 70.0,
             "auto_apply_enabled": bool(getattr(prefs, "auto_apply_enabled", True)) if prefs else True,
             "has_salary_only": bool(getattr(prefs, "has_salary_only", False)) if prefs else False,

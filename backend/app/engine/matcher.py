@@ -251,16 +251,32 @@ def _score_deterministic(
         exp_ratio = 1.0
 
     # Location / remote preference
-    loc_ratio = 0.8
-    if preferences and preferences.preferred_locations:
-        pref_locs = [l.lower() for l in preferences.preferred_locations if l]
-        job_loc = (job.location or "").lower()
-        if (job.workplace_type or "").lower() == "remote" or "remote" in job_loc:
+    loc_ratio = 0.85
+    if preferences and (preferences.preferred_locations or getattr(preferences, "preferred_country", None)):
+        from app.engine.geo import classify_workplace, matches_onsite_location
+
+        job_wp = classify_workplace(job.workplace_type, job.location, job.title)
+        if job_wp == "remote":
             loc_ratio = 1.0 if "remote" in [w.lower() for w in (preferences.workplace_types or [])] else 0.7
-        elif any(p in job_loc for p in pref_locs):
-            loc_ratio = 1.0
+        elif job.location:
+            pref_cc = getattr(preferences, "preferred_country", None) or "IN"
+            pref_st = getattr(preferences, "preferred_state", None)
+            radius = getattr(preferences, "max_distance_km", 100)
+            anchors = preferences.preferred_locations or [""]
+            if any(
+                matches_onsite_location(
+                    anchor_country=pref_cc,
+                    anchor_state=pref_st,
+                    anchor_city=anc,
+                    job_location=job.location,
+                    workplace=job_wp,
+                    radius_km=radius if radius is not None else 100,
+                )[0]
+                for anc in anchors
+            ):
+                loc_ratio = 1.0
         elif not job.location:
-            loc_ratio = 0.6
+            loc_ratio = 0.65
 
     # Education (conservative: verify if degree terms appear)
     edu_ratio = 0.8

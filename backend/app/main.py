@@ -18,7 +18,10 @@ from app.sources.seed import DEFAULT_SOURCES, seed_default_sources
 def _ensure_preference_columns(sync_conn) -> None:
     """Idempotently add newer preference columns onto existing databases."""
     columns = [
-        ("max_distance_km", "INTEGER NOT NULL DEFAULT 30"),
+        ("max_distance_km", "INTEGER NOT NULL DEFAULT 100"),
+        ("preferred_country", "VARCHAR(16) NOT NULL DEFAULT 'IN'"),
+        ("preferred_state", "VARCHAR(120)"),
+        ("remote_scope", "VARCHAR(32) NOT NULL DEFAULT 'worldwide'"),
         ("auto_apply_min_score", "DOUBLE PRECISION NOT NULL DEFAULT 70.0"),
         ("auto_apply_enabled", "BOOLEAN NOT NULL DEFAULT TRUE"),
         ("has_salary_only", "BOOLEAN NOT NULL DEFAULT FALSE"),

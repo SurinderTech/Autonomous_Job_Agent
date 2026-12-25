@@ -20,10 +20,12 @@ import { formatRelativeTime, scoreBadgeColor } from "@/lib/utils";
 export default function DiscoverJobsPage() {
   const qc = useQueryClient();
   const [search, setSearch] = useState("");
-  const [minScore, setMinScore] = useState("0");
+  const [minScore, setMinScore] = useState("65");
   const [workplaceTab, setWorkplaceTab] = useState<"all" | "remote" | "onsite_hybrid">("all");
+  const [countryFilter, setCountryFilter] = useState("IN");
+  const [stateFilter, setStateFilter] = useState("");
   const [locationFilter, setLocationFilter] = useState("");
-  const [radiusKm, setRadiusKm] = useState("30");
+  const [radiusKm, setRadiusKm] = useState("100");
   const [employmentType, setEmploymentType] = useState("");
   const [intelligentOnly, setIntelligentOnly] = useState(true);
 
@@ -34,6 +36,10 @@ export default function DiscoverJobsPage() {
     if (wp === "remote" || wp === "onsite_hybrid" || wp === "all") {
       setWorkplaceTab(wp);
     }
+    const cc = p.get("country");
+    if (cc) setCountryFilter(cc);
+    const st = p.get("state");
+    if (st) setStateFilter(st);
     const loc = p.get("location");
     if (loc) setLocationFilter(loc);
     const rad = p.get("radius_km");
@@ -46,6 +52,8 @@ export default function DiscoverJobsPage() {
       search,
       minScore,
       workplaceTab,
+      countryFilter,
+      stateFilter,
       locationFilter,
       radiusKm,
       employmentType,
@@ -56,9 +64,13 @@ export default function DiscoverJobsPage() {
       if (search.trim()) params.set("q", search.trim());
       if (Number(minScore) > 0) params.set("min_score", minScore);
       if (workplaceTab !== "all") params.set("workplace_type", workplaceTab);
-      if (locationFilter.trim()) params.set("location", locationFilter.trim());
-      if (workplaceTab === "onsite_hybrid" && locationFilter.trim() && radiusKm !== "") {
+      if (workplaceTab === "onsite_hybrid") {
+        if (countryFilter) params.set("country", countryFilter);
+        if (stateFilter) params.set("state", stateFilter);
+        if (locationFilter.trim()) params.set("location", locationFilter.trim());
         params.set("radius_km", radiusKm);
+      } else if (locationFilter.trim()) {
+        params.set("location", locationFilter.trim());
       }
       if (employmentType) params.set("employment_type", employmentType);
       params.set("intelligent_only", intelligentOnly ? "true" : "false");
@@ -91,7 +103,7 @@ export default function DiscoverJobsPage() {
         <div>
           <h1 className="text-2xl font-bold text-white">Discover Jobs</h1>
           <p className="text-sm text-slate-400">
-            Separate Remote Opportunities and Nearby Onsite/Hybrid Roles ranked for you.
+            Country-isolated Onsite/Hybrid roles &amp; Remote matches filtered strictly to your selected target roles.
           </p>
         </div>
         <Button
@@ -133,7 +145,7 @@ export default function DiscoverJobsPage() {
         })}
       </div>
 
-      <Card className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      <Card className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
         <div className="relative lg:col-span-2">
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
           <Input
@@ -143,52 +155,68 @@ export default function DiscoverJobsPage() {
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
+        <select
+          value={countryFilter}
+          onChange={(e) => setCountryFilter(e.target.value)}
+          className="rounded-lg border border-slate-700 bg-[#0b0f17] px-2.5 py-2 text-xs text-slate-200"
+        >
+          <option value="IN">India</option>
+          <option value="US">United States</option>
+          <option value="GB">United Kingdom</option>
+          <option value="CA">Canada</option>
+          <option value="DE">Germany</option>
+          <option value="AE">UAE</option>
+          <option value="SG">Singapore</option>
+          <option value="AU">Australia</option>
+        </select>
         <Input
-          placeholder="City / Hub (e.g. Mohali, Punjab)"
+          placeholder="City / State (e.g. Mohali, Punjab)"
           value={locationFilter}
           onChange={(e) => setLocationFilter(e.target.value)}
         />
+        <select
+          value={radiusKm}
+          onChange={(e) => setRadiusKm(e.target.value)}
+          className="rounded-lg border border-slate-700 bg-[#0b0f17] px-2.5 py-2 text-xs text-slate-200"
+        >
+          <option value="25">Within 25 km</option>
+          <option value="50">Within 50 km</option>
+          <option value="100">Within 100 km</option>
+          <option value="150">Within 150 km</option>
+          <option value="-1">Whole State</option>
+          <option value="0">Whole Country</option>
+        </select>
         <div className="flex gap-2">
-          <select
-            value={radiusKm}
-            onChange={(e) => setRadiusKm(e.target.value)}
-            className="w-full rounded-lg border border-slate-700 bg-[#0b0f17] px-2.5 py-2 text-xs text-slate-200"
-          >
-            <option value="15">Within 15 km</option>
-            <option value="30">Within 30 km</option>
-            <option value="50">Within 50 km</option>
-            <option value="100">Within 100 km</option>
-            <option value="0">Any distance</option>
-          </select>
           <select
             value={employmentType}
             onChange={(e) => setEmploymentType(e.target.value)}
-            className="w-full rounded-lg border border-slate-700 bg-[#0b0f17] px-2.5 py-2 text-xs text-slate-200"
+            className="w-full rounded-lg border border-slate-700 bg-[#0b0f17] px-2 py-2 text-xs text-slate-200"
           >
             <option value="">All types</option>
             <option value="full-time">Full-time</option>
             <option value="internship">Internship</option>
             <option value="contract">Contract</option>
           </select>
+          <select
+            value={minScore}
+            onChange={(e) => setMinScore(e.target.value)}
+            className="w-full rounded-lg border border-slate-700 bg-[#0b0f17] px-2 py-2 text-xs text-slate-200"
+          >
+            <option value="65">65%+ Match</option>
+            <option value="70">70%+ Auto-apply</option>
+            <option value="80">80%+ Top</option>
+            <option value="55">55%+ Broader</option>
+            <option value="0">All Scores</option>
+          </select>
         </div>
-        <select
-          value={minScore}
-          onChange={(e) => setMinScore(e.target.value)}
-          className="w-full rounded-lg border border-slate-700 bg-[#0b0f17] px-3 py-2 text-xs text-slate-200"
-        >
-          <option value="0">All match scores</option>
-          <option value="50">Score 50+</option>
-          <option value="70">Score 70+ (Auto-apply)</option>
-          <option value="80">Score 80+ (Top)</option>
-        </select>
-        <label className="sm:col-span-2 lg:col-span-5 inline-flex cursor-pointer items-center gap-2 text-xs text-sky-300">
+        <label className="sm:col-span-2 lg:col-span-6 inline-flex cursor-pointer items-center gap-2 text-xs text-sky-300">
           <input
             type="checkbox"
             checked={intelligentOnly}
             onChange={(e) => setIntelligentOnly(e.target.checked)}
             className="rounded border-slate-700 bg-slate-900 text-sky-500"
           />
-          Resume &amp; Role AI Filter ON (hide unrelated / senior roles that don&apos;t match your profile)
+          Strict Role Alignment ON (hide off-track roles, foreign onsite jobs, and senior mismatches)
         </label>
       </Card>
 
@@ -196,7 +224,7 @@ export default function DiscoverJobsPage() {
         <div className="text-sm text-slate-400">Loading discovered jobs...</div>
       ) : jobs.length === 0 ? (
         <Card className="p-8 text-center text-sm text-slate-400">
-          No matching jobs found. Try widening the distance radius or polling sources in Command Center.
+          No matching jobs found above {minScore}% in this filter. Try running live job discovery on the Command Center!
         </Card>
       ) : (
         <div className="space-y-3">
