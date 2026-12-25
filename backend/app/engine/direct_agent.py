@@ -37,6 +37,7 @@ from app.models.entities import (
     JobSource,
     SourceMonitor,
     User,
+    UserIntegration,
 )
 from app.sources.registry import get_source_adapter
 from app.sources.seed import seed_default_sources
@@ -565,6 +566,7 @@ async def run_autonomous_discovery(
     country: str | None = None,
     state: str | None = None,
     radius_km: int | None = None,
+    auto_apply: bool | None = None,
     source_adapters: list[str] | None = None,
 ) -> dict[str, Any]:
     """
@@ -611,6 +613,8 @@ async def run_autonomous_discovery(
         prefs.preferred_state = state.strip() or None
     if radius_km is not None:
         prefs.max_distance_km = radius_km
+    if auto_apply is not None:
+        prefs.auto_apply_enabled = auto_apply
     await db.commit()
 
     intent = await extract_candidate_career_intent(profile, skills, prefs, allow_llm=True)
@@ -728,6 +732,7 @@ async def run_autonomous_discovery(
                 source_id=src_obj.id,
                 target_user_ids=[user.id],
                 skip_llm=True,
+                skip_discovery_alerts_if_auto_apply=True,
             )
             total_created += stats["created"]
             total_deduplicated += stats["deduplicated"]
@@ -774,7 +779,11 @@ async def run_autonomous_discovery(
         if not monitor_count and src.adapter_type not in {"arbeitnow", "remotive", "remoteok"}:
             continue
         run = await run_source_crawl(
-            db, src, target_user_ids=[user.id], skip_llm=True
+            db,
+            src,
+            target_user_ids=[user.id],
+            skip_llm=True,
+            skip_discovery_alerts_if_auto_apply=True,
         )
         polled_sources += 1
         total_fetched += run.jobs_fetched
@@ -861,6 +870,52 @@ async def run_autonomous_discovery(
         f"{polled_sources} live sources: fetched {total_fetched} listings, added {total_created} new roles, "
         f"deduplicated {total_deduplicated}."
     )
+
+    auto_apply_report: dict[str, Any] | None = None
+    effective_auto_apply = (
+        auto_apply if auto_apply is not None else bool(getattr(prefs, "auto_apply_enabled", False))
+    )
+    has_resume = bool(profile and (profile.resume_file_b64 or (profile.resume_text or "").strip()))
+    has_delivery_channel = bool(settings.BREVO_API_KEY or settings.BROWSERLESS_API_KEY)
+    if not has_delivery_channel:
+        has_delivery_channel = (
+            await db.scalar(
+                select(UserIntegration.id).where(
+                    UserIntegration.user_id == user.id,
+                    UserIntegration.provider == "browserless",
+                    UserIntegration.is_enabled.is_(True),
+                )
+            )
+            is not None
+        )
+
+    if effective_auto_apply and has_resume and has_delivery_channel and top_matches:
+        try:
+            from app.engine.orchestrator import run_orchestrated_auto_applier
+
+            min_auto_score = float(getattr(prefs, "auto_apply_min_score", 70.0) or 70.0)
+            auto_apply_report = await run_orchestrated_auto_applier(
+                db,
+                user,
+                keywords=search_terms,
+                location=loc or None,
+                min_match_score=min_auto_score,
+                max_applications=3,
+                run_discovery=False,
+                enable_email_apply=True,
+                enable_form_apply=True,
+                dry_run=False,
+                submit_forms=True,
+                restrict_to_resume_roles=True,
+            )
+            summary = (
+                f"{summary} Auto-Apply sent {auto_apply_report.get('emails_sent', 0)} HR email(s) "
+                f"and submitted {auto_apply_report.get('forms_submitted', 0)} career form(s), "
+                "with full report delivered to Gmail/WhatsApp."
+            )
+        except Exception as exc:
+            logger.warning(f"Auto-Apply after discovery failed gracefully: {exc}")
+
     action_log = AgentActionLog(
         user_id=user.id,
         action_type="discovery",
@@ -874,6 +929,13 @@ async def run_autonomous_discovery(
             "jobs_fetched": total_fetched,
             "jobs_created": total_created,
             "jobs_deduplicated": total_deduplicated,
+            "auto_apply_report": {
+                "emails_sent": auto_apply_report.get("emails_sent", 0),
+                "forms_submitted": auto_apply_report.get("forms_submitted", 0),
+                "report_notifications": auto_apply_report.get("report_notifications"),
+            }
+            if auto_apply_report
+            else None,
         },
     )
     db.add(action_log)
@@ -890,5 +952,6 @@ async def run_autonomous_discovery(
         "jobs_deduplicated": total_deduplicated,
         "steps": steps,
         "top_matches": top_matches,
+        "auto_apply_report": auto_apply_report,
         "ran_at": datetime.now(timezone.utc).isoformat(),
     }

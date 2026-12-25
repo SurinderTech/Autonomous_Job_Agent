@@ -242,3 +242,97 @@ async def send_playwright_submission_receipt(
         preview,
         client=client,
     )
+
+
+async def send_auto_apply_report_email(
+    recipient_email: str,
+    *,
+    candidate_name: str,
+    summary: str,
+    items: list[dict[str, object]],
+    emails_sent: int,
+    forms_submitted: int,
+    whatsapp_status: str | None = None,
+    client: httpx.AsyncClient | None = None,
+) -> DeliveryResult:
+    """
+    Send a comprehensive Auto-Apply execution report to the user's Gmail/email inbox:
+    lists every submitted application, HR email addressed, Playwright form status, match %, and proof links.
+    """
+    total_submitted = emails_sent + forms_submitted
+    subject = (
+        f"[Auto-Apply Report] {total_submitted} Submitted · "
+        f"{emails_sent} HR Mail(s) · {forms_submitted} Form(s)"
+    )
+
+    rows_html = ""
+    for item in items:
+        title = html.escape(str(item.get("title") or "Target Role"))
+        company = html.escape(str(item.get("company") or "Company"))
+        score = html.escape(str(item.get("match_score") or "—"))
+        apply_url = html.escape(str(item.get("apply_url") or "#"))
+        hr_email = html.escape(str(item.get("recipient_email") or "None listed"))
+        e_status = html.escape(str(item.get("email_status") or "skipped"))
+        f_status = html.escape(str(item.get("form_status") or "skipped"))
+        platform = html.escape(str(item.get("form_platform") or "—"))
+        resume_file = html.escape(str(item.get("tailored_filename") or "Master Resume"))
+
+        rows_html += (
+            "<tr>"
+            f"<td style='padding:10px;border-bottom:1px solid #e2e8f0'><strong>{title}</strong><br>"
+            f"<span style='color:#475569;font-size:12px'>{company} · {score}% match</span></td>"
+            f"<td style='padding:10px;border-bottom:1px solid #e2e8f0;font-size:12px'>"
+            f"<strong>HR Mail:</strong> {e_status} ({hr_email})<br>"
+            f"<strong>Form ({platform}):</strong> {f_status}</td>"
+            f"<td style='padding:10px;border-bottom:1px solid #e2e8f0;font-size:12px'>{resume_file}</td>"
+            f"<td style='padding:10px;border-bottom:1px solid #e2e8f0;font-size:12px'>"
+            f"<a href=\"{apply_url}\" style='color:#4f46e5;font-weight:600;text-decoration:none'>View Posting &rarr;</a></td>"
+            "</tr>"
+        )
+
+    wa_note = (
+        f"<p style='font-size:12px;color:#059669;margin:8px 0'><strong>WhatsApp Status:</strong> {html.escape(whatsapp_status)}</p>"
+        if whatsapp_status
+        else ""
+    )
+    greeting = f"Hi {html.escape(candidate_name)}," if candidate_name else "Hi,"
+    html_content = (
+        "<div style='font-family:Inter,Arial,sans-serif;max-width:700px;margin:0 auto;padding:24px;color:#0f172a'>"
+        "<div style='border-radius:14px;background:linear-gradient(135deg,#312e81,#5b21b6);padding:20px;color:#ffffff'>"
+        "<div style='font-size:11px;text-transform:uppercase;letter-spacing:1.2px;color:#c7d2fe'>Autonomous_Job_Agent Report</div>"
+        f"<h2 style='margin:6px 0 4px;font-size:20px'>Application &amp; HR Outreach Summary</h2>"
+        f"<p style='margin:0;font-size:13px;color:#e0e7ff'>{html.escape(summary)}</p>"
+        "</div>"
+        f"<p style='font-size:14px;margin-top:18px'>{greeting}</p>"
+        "<div style='display:flex;gap:12px;margin:12px 0 18px'>"
+        f"<div style='flex:1;padding:12px;border-radius:10px;background:#f0fdf4;border:1px solid #bbf7d0'>"
+        f"<div style='font-size:11px;color:#166534'>HR Emails Sent</div>"
+        f"<div style='font-size:22px;font-weight:700;color:#15803d'>{emails_sent}</div></div>"
+        f"<div style='flex:1;padding:12px;border-radius:10px;background:#eff6ff;border:1px solid #bfdbfe'>"
+        f"<div style='font-size:11px;color:#1e40af'>Career Forms Submitted</div>"
+        f"<div style='font-size:22px;font-weight:700;color:#1d4ed8'>{forms_submitted}</div></div>"
+        f"<div style='flex:1;padding:12px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0'>"
+        f"<div style='font-size:11px;color:#475569'>Jobs Processed</div>"
+        f"<div style='font-size:22px;font-weight:700;color:#0f172a'>{len(items)}</div></div>"
+        "</div>"
+        f"{wa_note}"
+        "<table style='width:100%;border-collapse:collapse;font-size:13px;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden'>"
+        "<thead><tr style='background:#f8fafc;text-align:left;color:#475569;font-size:11px;text-transform:uppercase'>"
+        "<th style='padding:10px;border-bottom:1px solid #e2e8f0'>Role &amp; Company</th>"
+        "<th style='padding:10px;border-bottom:1px solid #e2e8f0'>Delivery Report</th>"
+        "<th style='padding:10px;border-bottom:1px solid #e2e8f0'>Resume Used</th>"
+        "<th style='padding:10px;border-bottom:1px solid #e2e8f0'>Link</th>"
+        "</tr></thead>"
+        f"<tbody>{rows_html}</tbody>"
+        "</table>"
+        "<p style='font-size:12px;color:#64748b;margin-top:16px'>Tip: You can review delivery receipts, email IDs, and Playwright screenshots anytime in your AutoApplyAgent Dashboard &rarr; Applications.</p>"
+        "</div>"
+    )
+    preview = f"Auto-Apply Report ({total_submitted} submitted) -> {recipient_email}"
+    return await _send_brevo_email(
+        recipient_email,
+        subject,
+        html_content,
+        preview,
+        client=client,
+    )

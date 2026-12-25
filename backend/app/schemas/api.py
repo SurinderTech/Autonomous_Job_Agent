@@ -450,6 +450,7 @@ class AgentStartRequest(BaseModel):
     country: str | None = Field(default=None, max_length=16)
     state: str | None = Field(default=None, max_length=120)
     radius_km: int | None = Field(default=None, ge=-1, le=5000)
+    auto_apply: bool | None = None
     source_adapters: list[str] = Field(default_factory=list)
 
 

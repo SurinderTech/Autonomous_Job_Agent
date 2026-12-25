@@ -396,6 +396,30 @@ export interface AgentStartResult {
     apply_url: string;
     primary_source: string;
   }[];
+  auto_apply_report?: {
+    run_id: string;
+    mode: string;
+    summary: string;
+    emails_sent: number;
+    forms_filled: number;
+    forms_submitted: number;
+    report_notifications?: {
+      email_sent?: boolean;
+      email_target?: string | null;
+      whatsapp_sent?: boolean;
+      whatsapp_target?: string | null;
+    };
+    items: {
+      job_id: string;
+      title: string;
+      company: string;
+      match_score: number;
+      recipient_email: string | null;
+      email_status: string;
+      form_status: string;
+      apply_url: string;
+    }[];
+  } | null;
   ran_at: string;
 }
 

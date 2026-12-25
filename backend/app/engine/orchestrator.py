@@ -25,6 +25,7 @@ from app.models.entities import (
     User,
     UserIntegration,
 )
+from app.notifications.dispatcher import dispatch_auto_apply_report
 from app.notifications.email import (
     send_job_application_email,
     send_playwright_submission_receipt,
@@ -573,6 +574,21 @@ async def run_orchestrated_auto_applier(
         f"{emails_sent} HR email(s) sent, {forms_filled} form(s) auto-filled, "
         f"{forms_submitted} submitted, {len(skipped_role_mismatch)} off-role skipped."
     )
+
+    report_notifications: dict[str, object] = {
+        "email_sent": False,
+        "whatsapp_sent": False,
+    }
+    if not dry_run and item_reports:
+        report_notifications = await dispatch_auto_apply_report(
+            db,
+            user,
+            items=item_reports,
+            summary=summary,
+            emails_sent=emails_sent,
+            forms_submitted=forms_submitted,
+        )
+
     log = AgentActionLog(
         user_id=user.id,
         action_type="orchestrated_apply",
@@ -588,6 +604,7 @@ async def run_orchestrated_auto_applier(
             "forms_filled": forms_filled,
             "forms_submitted": forms_submitted,
             "skipped_role_mismatch_count": len(skipped_role_mismatch),
+            "report_notifications": report_notifications,
         },
     )
     db.add(log)
@@ -606,6 +623,7 @@ async def run_orchestrated_auto_applier(
         "emails_sent": emails_sent,
         "forms_filled": forms_filled,
         "forms_submitted": forms_submitted,
+        "report_notifications": report_notifications,
         "items": item_reports,
         "ran_at": log.created_at,
     }

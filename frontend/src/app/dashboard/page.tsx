@@ -44,6 +44,7 @@ export default function OverviewPage() {
   const [discoveryState, setDiscoveryState] = useState("Punjab");
   const [locationInput, setLocationInput] = useState("Mohali, Punjab");
   const [discoveryRadius, setDiscoveryRadius] = useState<number>(100);
+  const [autoApplyOnDiscovery, setAutoApplyOnDiscovery] = useState<boolean>(true);
   const [discoveryHydrated, setDiscoveryHydrated] = useState(false);
   const [directUrl, setDirectUrl] = useState("");
   const [lastRun, setLastRun] = useState<AgentStartResult | null>(null);
@@ -73,6 +74,9 @@ export default function OverviewPage() {
       if (p.preferred_state) setDiscoveryState(p.preferred_state);
       if (p.preferred_locations?.[0]) setLocationInput(p.preferred_locations[0]);
       if (typeof p.max_distance_km === "number") setDiscoveryRadius(p.max_distance_km);
+      if (typeof p.auto_apply_enabled === "boolean") {
+        setAutoApplyOnDiscovery(p.auto_apply_enabled);
+      }
       const wps = new Set((p.workplace_types || []).map((w) => w.toLowerCase()));
       const hasR = wps.has("remote");
       const hasO = wps.has("onsite") || wps.has("hybrid");
@@ -134,6 +138,7 @@ export default function OverviewPage() {
           country: discoveryCountry,
           state: discoveryState || null,
           radius_km: discoveryRadius,
+          auto_apply: autoApplyOnDiscovery,
         }),
       }),
     onSuccess: (res) => {
@@ -376,8 +381,25 @@ export default function OverviewPage() {
               disabled={startAgentMutation.isPending}
             >
               <Play className="h-4 w-4" />
-              {startAgentMutation.isPending ? "Agent Running..." : "Start Finding Jobs"}
+              {startAgentMutation.isPending
+                ? autoApplyOnDiscovery
+                  ? "Finding & Auto-Applying..."
+                  : "Agent Running..."
+                : autoApplyOnDiscovery
+                  ? "Find & Auto-Apply Now"
+                  : "Start Finding Jobs"}
             </Button>
+            <button
+              type="button"
+              onClick={() => setAutoApplyOnDiscovery((v) => !v)}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition ${
+                autoApplyOnDiscovery
+                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                  : "border-slate-700 bg-slate-900 text-slate-400"
+              }`}
+            >
+              Auto-Apply + Gmail/WhatsApp Report: {autoApplyOnDiscovery ? "ON" : "OFF"}
+            </button>
             {data.kpis.resume_filename && (
               <span className="text-xs text-slate-400">
                 Active resume: <span className="text-slate-200">{data.kpis.resume_filename}</span>
@@ -390,11 +412,32 @@ export default function OverviewPage() {
             </div>
           )}
           {lastRun && (
-            <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-200 space-y-1.5">
+            <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-200 space-y-2">
               <div className="flex items-center gap-1.5 font-semibold">
                 <CheckCircle2 className="h-4 w-4 text-emerald-400" />
                 {lastRun.summary}
               </div>
+              {lastRun.auto_apply_report && (
+                <div className="rounded-lg border border-sky-500/30 bg-sky-950/40 p-2.5 space-y-1 text-[11px] text-sky-100">
+                  <div className="font-semibold text-sky-300">
+                    Auto-Apply Submission Report ({lastRun.auto_apply_report.emails_sent} HR Mails · {lastRun.auto_apply_report.forms_submitted} Career Forms)
+                  </div>
+                  <div className="text-slate-300">
+                    Report Delivery — Gmail:{" "}
+                    <strong>
+                      {lastRun.auto_apply_report.report_notifications?.email_sent
+                        ? `Sent (${lastRun.auto_apply_report.report_notifications.email_target})`
+                        : "Check email config"}
+                    </strong>{" "}
+                    · WhatsApp:{" "}
+                    <strong>
+                      {lastRun.auto_apply_report.report_notifications?.whatsapp_sent
+                        ? `Sent (${lastRun.auto_apply_report.report_notifications.whatsapp_target})`
+                        : "Enable WhatsApp in Alerts Settings"}
+                    </strong>
+                  </div>
+                </div>
+              )}
               <div className="flex flex-wrap gap-2 pt-1">
                 {lastRun.steps.map((st) => (
                   <Badge key={st.step} className="border-slate-700 bg-[#0b0f17] text-slate-300">

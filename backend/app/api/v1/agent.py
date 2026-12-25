@@ -33,6 +33,7 @@ from app.models.entities import (
     User,
     UserIntegration,
 )
+from app.notifications.dispatcher import dispatch_auto_apply_report
 from app.notifications.email import (
     send_job_application_email,
     send_playwright_submission_receipt,
@@ -127,6 +128,7 @@ async def start_autonomous_agent(
         country=payload.country,
         state=payload.state,
         radius_km=payload.radius_km,
+        auto_apply=payload.auto_apply,
         source_adapters=payload.source_adapters or None,
     )
 
@@ -374,6 +376,29 @@ async def apply_via_email(
             detail=result.error or "Failed to send application email.",
         )
 
+    report_notifications = await dispatch_auto_apply_report(
+        db,
+        current_user,
+        items=[
+            {
+                "job_id": job_id or "",
+                "title": payload.job_title,
+                "company": payload.company,
+                "match_score": "Direct",
+                "apply_url": target_url,
+                "recipient_email": str(payload.recipient_email),
+                "email_status": "sent",
+                "form_status": "n/a",
+                "form_platform": "email",
+                "tailored_filename": attachment_name or "Master Resume",
+            }
+        ],
+        summary=f"HR application email sent to {payload.recipient_email} for {payload.job_title} at {payload.company}.",
+        emails_sent=1,
+        forms_submitted=0,
+    )
+    await db.commit()
+
     return {
         "ok": True,
         "action_id": action_log.id,
@@ -382,7 +407,8 @@ async def apply_via_email(
         "attached_resume": bool(attachment_b64),
         "resume_filename": attachment_name,
         "bcc_sent_to": current_user.email,
-        "message": f"Application email sent to {payload.recipient_email} (BCC confirmation copy sent to {current_user.email}).",
+        "report_notifications": report_notifications,
+        "message": f"Application email sent to {payload.recipient_email} (Gmail & WhatsApp report dispatched).",
     }
 
 
@@ -447,6 +473,27 @@ async def run_auto_apply(
         )
         receipt_sent = receipt.success
         receipt_msg_id = receipt.provider_message_id
+        await dispatch_auto_apply_report(
+            db,
+            current_user,
+            items=[
+                {
+                    "job_id": job_id or "",
+                    "title": role_title,
+                    "company": company_name,
+                    "match_score": "Auto-Apply",
+                    "apply_url": result["url"],
+                    "recipient_email": None,
+                    "email_status": "n/a",
+                    "form_status": "submitted",
+                    "form_platform": str(result.get("platform") or "career_page"),
+                    "tailored_filename": payload.custom_resume_filename or profile.resume_filename or "Master Resume",
+                }
+            ],
+            summary=f"Playwright application submitted on {result.get('platform') or 'career page'} ({result['url']}).",
+            emails_sent=0,
+            forms_submitted=1,
+        )
 
     log = AgentActionLog(
         user_id=current_user.id,

@@ -677,6 +677,11 @@ export function SmartJobSplit({
           body: JSON.stringify({
             keywords: targetRoles.length ? targetRoles : ["AI Engineer", "Full Stack Developer"],
             location: cityAnchor.trim() || stateName || catalog[countryCode]?.name || "Mohali, Punjab",
+            workplace_mode: workplaceMode,
+            country: countryCode,
+            state: stateName || null,
+            radius_km: radiusKm,
+            auto_apply: autoApplyEnabled,
           }),
         });
         discoverySummary = startRes.summary;

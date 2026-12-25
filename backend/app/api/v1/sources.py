@@ -292,7 +292,49 @@ async def scheduled_sync_sources(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid scheduled sync credentials",
         )
-    return await _run_enabled_sources_sync(db)
+    sync_stats = await _run_enabled_sources_sync(db)
+
+    # When users have Auto-Apply ON + resume uploaded, automatically submit matching roles and send Gmail/WhatsApp reports
+    settings = get_settings()
+    if settings.BREVO_API_KEY or settings.BROWSERLESS_API_KEY:
+        from app.engine.orchestrator import run_orchestrated_auto_applier
+        from app.models.entities import CandidateProfile, JobPreference
+
+        prefs_list = (
+            await db.scalars(
+                select(JobPreference).where(JobPreference.auto_apply_enabled.is_(True))
+            )
+        ).all()
+        auto_emails = 0
+        auto_forms = 0
+        for pref in prefs_list[:5]:
+            user = await db.get(User, pref.user_id)
+            profile = await db.scalar(
+                select(CandidateProfile).where(CandidateProfile.user_id == pref.user_id)
+            )
+            if not user or not user.is_active or not profile or not (profile.resume_file_b64 or profile.resume_text):
+                continue
+            try:
+                res = await run_orchestrated_auto_applier(
+                    db,
+                    user,
+                    min_match_score=float(getattr(pref, "auto_apply_min_score", 70.0) or 70.0),
+                    max_applications=2,
+                    run_discovery=False,
+                    enable_email_apply=True,
+                    enable_form_apply=True,
+                    dry_run=False,
+                    submit_forms=True,
+                    restrict_to_resume_roles=True,
+                )
+                auto_emails += int(res.get("emails_sent") or 0)
+                auto_forms += int(res.get("forms_submitted") or 0)
+            except Exception:
+                continue
+        sync_stats["auto_emails_sent"] = auto_emails
+        sync_stats["auto_forms_submitted"] = auto_forms
+
+    return sync_stats
 
 
 @router.post("/monitors/validate", response_model=MonitorValidateResponse)

@@ -34,6 +34,7 @@ async def process_normalized_jobs_for_users(
     monitor_id: str | None = None,
     target_user_ids: list[str] | None = None,
     skip_llm: bool = False,
+    skip_discovery_alerts_if_auto_apply: bool = False,
 ) -> dict[str, int]:
     """Deduplicate normalized jobs, match against active users, and dispatch alerts."""
     created_jobs: list[Job] = []
@@ -137,6 +138,9 @@ async def process_normalized_jobs_for_users(
             await db.flush()
             match_count += 1
 
+            if skip_discovery_alerts_if_auto_apply and prefs and getattr(prefs, "auto_apply_enabled", False):
+                continue
+
             notifs = await dispatch_notifications_for_match(
                 db, user, job, match_row, notif_pref
             )
@@ -201,6 +205,7 @@ async def run_source_crawl(
     monitor_id: str | None = None,
     target_user_ids: list[str] | None = None,
     skip_llm: bool = False,
+    skip_discovery_alerts_if_auto_apply: bool = False,
 ) -> CrawlRun:
     """Execute one crawl run for a JobSource across its enabled SourceMonitors (or a single monitor)."""
     start = time.monotonic()
@@ -239,6 +244,7 @@ async def run_source_crawl(
                 source_id=source.id,
                 target_user_ids=target_user_ids,
                 skip_llm=skip_llm,
+                skip_discovery_alerts_if_auto_apply=skip_discovery_alerts_if_auto_apply,
             )
             total_created += stats["created"]
             total_deduplicated += stats["deduplicated"]
@@ -261,6 +267,7 @@ async def run_source_crawl(
                 monitor_id=monitor.id,
                 target_user_ids=target_user_ids,
                 skip_llm=skip_llm,
+                skip_discovery_alerts_if_auto_apply=skip_discovery_alerts_if_auto_apply,
             )
             total_created += stats["created"]
             total_deduplicated += stats["deduplicated"]
