@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Bar,
@@ -29,7 +29,7 @@ import {
   Sparkles,
   Upload,
 } from "lucide-react";
-import { AgentStartResult, apiFetch, DashboardData, SourcesOverview } from "@/lib/api";
+import { AgentStartResult, apiFetch, DashboardData, LocationCatalogCountry, SourcesOverview } from "@/lib/api";
 import { SmartJobSplit } from "@/components/smart-job-split";
 import { Badge, Button, Card, Input } from "@/components/ui";
 import { formatRelativeTime, scoreBadgeColor } from "@/lib/utils";
@@ -38,8 +38,13 @@ export default function OverviewPage() {
   const router = useRouter();
   const qc = useQueryClient();
   const resumeInputRef = useRef<HTMLInputElement | null>(null);
-  const [keywordsInput, setKeywordsInput] = useState("Python, FastAPI, AI Engineer");
-  const [locationInput, setLocationInput] = useState("Remote");
+  const [keywordsInput, setKeywordsInput] = useState("AI Engineer, Full Stack Developer, Python");
+  const [discoveryMode, setDiscoveryMode] = useState<"both" | "remote" | "onsite">("both");
+  const [discoveryCountry, setDiscoveryCountry] = useState("IN");
+  const [discoveryState, setDiscoveryState] = useState("Punjab");
+  const [locationInput, setLocationInput] = useState("Mohali, Punjab");
+  const [discoveryRadius, setDiscoveryRadius] = useState<number>(100);
+  const [discoveryHydrated, setDiscoveryHydrated] = useState(false);
   const [directUrl, setDirectUrl] = useState("");
   const [lastRun, setLastRun] = useState<AgentStartResult | null>(null);
   const [resumeToast, setResumeToast] = useState<string | null>(null);
@@ -50,6 +55,31 @@ export default function OverviewPage() {
     retry: 2,
     retryDelay: 1000,
   });
+
+  const { data: catalogData } = useQuery({
+    queryKey: ["locations-catalog"],
+    queryFn: () =>
+      apiFetch<{ countries: Record<string, LocationCatalogCountry> }>(
+        "/preferences/locations-catalog"
+      ),
+    staleTime: 1000 * 60 * 60,
+  });
+
+  useEffect(() => {
+    if (data?.preferences && !discoveryHydrated) {
+      const p = data.preferences;
+      if (p.target_roles?.length) setKeywordsInput(p.target_roles.join(", "));
+      if (p.preferred_country) setDiscoveryCountry(p.preferred_country);
+      if (p.preferred_state) setDiscoveryState(p.preferred_state);
+      if (p.preferred_locations?.[0]) setLocationInput(p.preferred_locations[0]);
+      if (typeof p.max_distance_km === "number") setDiscoveryRadius(p.max_distance_km);
+      const wps = new Set((p.workplace_types || []).map((w) => w.toLowerCase()));
+      const hasR = wps.has("remote");
+      const hasO = wps.has("onsite") || wps.has("hybrid");
+      setDiscoveryMode(hasR && hasO ? "both" : hasR ? "remote" : hasO ? "onsite" : "both");
+      setDiscoveryHydrated(true);
+    }
+  }, [data, discoveryHydrated]);
 
   const { data: sourcesOverview } = useQuery({
     queryKey: ["sources-overview"],
@@ -96,12 +126,21 @@ export default function OverviewPage() {
             .split(",")
             .map((k) => k.trim())
             .filter(Boolean),
-          location: locationInput.trim() || null,
+          location:
+            discoveryMode === "remote"
+              ? "Remote"
+              : locationInput.trim() || discoveryState || null,
+          workplace_mode: discoveryMode,
+          country: discoveryCountry,
+          state: discoveryState || null,
+          radius_km: discoveryRadius,
         }),
       }),
     onSuccess: (res) => {
       setLastRun(res);
       qc.invalidateQueries({ queryKey: ["dashboard"] });
+      qc.invalidateQueries({ queryKey: ["preferences"] });
+      qc.invalidateQueries({ queryKey: ["jobs-split"] });
       qc.invalidateQueries({ queryKey: ["jobs"] });
       qc.invalidateQueries({ queryKey: ["sources"] });
     },
@@ -218,22 +257,119 @@ export default function OverviewPage() {
             </Badge>
           </div>
           <p className="text-xs text-slate-400">
-            Polls enabled ATS &amp; search sources, deduplicates listings, scores match against your
-            resume, and updates your feed immediately.
+            Polls enabled ATS &amp; local search sources, deduplicates listings, scores match against
+            your resume, and updates your feed immediately.
           </p>
-          <div className="grid gap-2.5 sm:grid-cols-3">
-            <Input
-              className="sm:col-span-2"
-              value={keywordsInput}
-              onChange={(e) => setKeywordsInput(e.target.value)}
-              placeholder="Target roles/skills (comma-separated)"
-            />
-            <Input
-              value={locationInput}
-              onChange={(e) => setLocationInput(e.target.value)}
-              placeholder="Location (e.g. Remote)"
-            />
+
+          {/* Workplace preference tabs: Onsite Desired / Remote Only / Both */}
+          <div className="grid grid-cols-3 rounded-lg border border-slate-700/80 bg-[#080c18] p-0.5 text-[11px] font-medium">
+            {(
+              [
+                { id: "onsite", label: "Onsite / Hybrid Desired" },
+                { id: "remote", label: "Remote Only" },
+                { id: "both", label: "Both Remote & Local" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setDiscoveryMode(opt.id)}
+                className={`rounded-md px-2 py-1.5 transition ${
+                  discoveryMode === opt.id
+                    ? "bg-sky-500 text-slate-950 font-semibold"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
           </div>
+
+          <Input
+            value={keywordsInput}
+            onChange={(e) => setKeywordsInput(e.target.value)}
+            placeholder="Target roles/skills (e.g. AI Engineer, Full Stack Developer)"
+          />
+
+          {discoveryMode === "remote" ? (
+            <div className="rounded-lg border border-slate-800 bg-[#080c18] px-3 py-2 text-xs text-sky-300">
+              Searching global Remote positions matching your resume &amp; roles.
+            </div>
+          ) : (
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              <select
+                value={discoveryCountry}
+                onChange={(e) => {
+                  const cc = e.target.value;
+                  setDiscoveryCountry(cc);
+                  const stMap = catalogData?.countries?.[cc]?.states || {};
+                  const firstSt = Object.keys(stMap)[0] || "";
+                  setDiscoveryState(firstSt);
+                  const firstCity = firstSt ? stMap[firstSt]?.[0] || "" : "";
+                  setLocationInput(
+                    firstCity && firstSt ? `${firstCity}, ${firstSt}` : firstSt || cc
+                  );
+                }}
+                className="rounded-lg border border-slate-700 bg-[#0b0f17] px-2.5 py-2 text-xs text-slate-100"
+              >
+                {(catalogData?.countries
+                  ? Object.values(catalogData.countries)
+                  : [
+                      { code: "IN", name: "India" },
+                      { code: "US", name: "United States" },
+                      { code: "GB", name: "United Kingdom" },
+                      { code: "CA", name: "Canada" },
+                      { code: "DE", name: "Germany" },
+                      { code: "AE", name: "UAE" },
+                      { code: "SG", name: "Singapore" },
+                      { code: "AU", name: "Australia" },
+                    ]
+                ).map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={discoveryState}
+                onChange={(e) => {
+                  const st = e.target.value;
+                  setDiscoveryState(st);
+                  const cities = catalogData?.countries?.[discoveryCountry]?.states?.[st] || [];
+                  setLocationInput(cities[0] && st ? `${cities[0]}, ${st}` : st);
+                }}
+                className="rounded-lg border border-slate-700 bg-[#0b0f17] px-2.5 py-2 text-xs text-slate-100"
+              >
+                <option value="">All States</option>
+                {Object.keys(catalogData?.countries?.[discoveryCountry]?.states || {}).map((st) => (
+                  <option key={st} value={st}>
+                    {st}
+                  </option>
+                ))}
+              </select>
+
+              <Input
+                value={locationInput}
+                onChange={(e) => setLocationInput(e.target.value)}
+                placeholder="Desired City (e.g. Mohali, Punjab)"
+                className="text-xs"
+              />
+
+              <select
+                value={discoveryRadius}
+                onChange={(e) => setDiscoveryRadius(Number(e.target.value))}
+                className="rounded-lg border border-slate-700 bg-[#0b0f17] px-2.5 py-2 text-xs text-slate-100"
+              >
+                <option value={25}>Within 25 km</option>
+                <option value={50}>Within 50 km</option>
+                <option value={100}>Within 100 km</option>
+                <option value={150}>Within 150 km</option>
+                <option value={-1}>Whole State</option>
+                <option value={0}>Whole Country</option>
+              </select>
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-3">
             <Button
               onClick={() => startAgentMutation.mutate()}

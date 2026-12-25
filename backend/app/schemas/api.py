@@ -446,6 +446,10 @@ class ATSAnalyzeRequest(BaseModel):
 class AgentStartRequest(BaseModel):
     keywords: list[str] = Field(default_factory=list)
     location: str | None = Field(default=None, max_length=255)
+    workplace_mode: str = Field(default="both", pattern="^(both|remote|onsite)$")
+    country: str | None = Field(default=None, max_length=16)
+    state: str | None = Field(default=None, max_length=120)
+    radius_km: int | None = Field(default=None, ge=-1, le=5000)
     source_adapters: list[str] = Field(default_factory=list)
 
 

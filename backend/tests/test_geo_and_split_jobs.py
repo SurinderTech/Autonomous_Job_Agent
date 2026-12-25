@@ -367,3 +367,29 @@ async def test_preferences_split_jobs_country_isolation_and_user_driven_filters(
     assert split_mkt.status_code == 200
     mkt_titles = [j["title"] for j in split_mkt.json()["nearby_jobs"]]
     assert "Digital Marketing Manager" in mkt_titles
+
+    # 4. Agent Start supports explicit workplace_mode='onsite' with desired city/state/country (no remote spam)
+    start_onsite = await client.post(
+        "/api/v1/agent/start",
+        headers=headers,
+        json={
+            "keywords": ["AI Engineer", "Python Developer"],
+            "location": "Mohali, Punjab",
+            "workplace_mode": "onsite",
+            "country": "IN",
+            "state": "Punjab",
+            "radius_km": 100,
+            "source_adapters": ["greenhouse"],
+        },
+    )
+    assert start_onsite.status_code == 200
+    start_json = start_onsite.json()
+    assert "Onsite/Hybrid" in start_json["summary"]
+    for tm in start_json["top_matches"]:
+        assert tm["location"] != "Remote"
+        assert tm["location"] != "Berlin"
+
+    updated_prefs = await client.get("/api/v1/preferences", headers=headers)
+    assert updated_prefs.status_code == 200
+    assert updated_prefs.json()["workplace_types"] == ["onsite", "hybrid"]
+    assert updated_prefs.json()["preferred_country"] == "IN"

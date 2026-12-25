@@ -12,7 +12,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.engine.geo import get_nearby_search_cities
+from app.engine.geo import (
+    classify_workplace,
+    get_nearby_search_cities,
+    infer_location_country_and_state,
+    matches_onsite_location,
+)
 from app.engine.matcher import _resolve_llm_api_key
 from app.engine.pipeline import process_normalized_jobs_for_users, run_source_crawl
 from app.engine.resume_parser import extract_profile_insights, extract_skills_from_text
@@ -556,6 +561,10 @@ async def run_autonomous_discovery(
     *,
     keywords: list[str] | None = None,
     location: str | None = None,
+    workplace_mode: str = "both",
+    country: str | None = None,
+    state: str | None = None,
+    radius_km: int | None = None,
     source_adapters: list[str] | None = None,
 ) -> dict[str, Any]:
     """
@@ -571,28 +580,74 @@ async def run_autonomous_discovery(
         (await db.scalars(select(CandidateSkill).where(CandidateSkill.user_id == user.id))).all()
     )
     prefs = await db.scalar(select(JobPreference).where(JobPreference.user_id == user.id))
+    if prefs is None:
+        prefs = JobPreference(user_id=user.id)
+        db.add(prefs)
+        await db.flush()
+
+    mode = (workplace_mode or "both").strip().lower()
+    if mode not in {"both", "remote", "onsite"}:
+        mode = "both"
+
+    # Persist discovery workplace / desired location choices to JobPreference so UI & filters stay synced
+    if keywords:
+        cleaned_kw = [k.strip() for k in keywords if k.strip()]
+        if cleaned_kw:
+            prefs.target_roles = cleaned_kw
+    if mode == "remote":
+        prefs.workplace_types = ["remote"]
+    elif mode == "onsite":
+        prefs.workplace_types = ["onsite", "hybrid"]
+    else:
+        prefs.workplace_types = ["remote", "hybrid", "onsite"]
+
+    raw_loc = (location or "").strip()
+    is_remote_loc_only = raw_loc.lower() in {"remote", "anywhere", "worldwide"}
+    if raw_loc and not is_remote_loc_only:
+        prefs.preferred_locations = [raw_loc]
+    if country:
+        prefs.preferred_country = country.strip().upper()
+    if state is not None:
+        prefs.preferred_state = state.strip() or None
+    if radius_km is not None:
+        prefs.max_distance_km = radius_km
+    await db.commit()
 
     intent = await extract_candidate_career_intent(profile, skills, prefs, allow_llm=True)
 
     search_terms = [k.strip() for k in (keywords or []) if k.strip()]
-    if not search_terms and prefs and prefs.target_roles:
+    if not search_terms and prefs.target_roles:
         search_terms = [r.strip() for r in prefs.target_roles[:3] if r.strip()]
     if not search_terms and intent.target_roles:
         search_terms = [r.strip() for r in intent.target_roles[:3] if r.strip()]
     if not search_terms:
         search_terms = ["software engineer", "python developer"]
 
-    loc = (location or "").strip()
-    if not loc and prefs and prefs.preferred_locations:
+    loc = raw_loc if (raw_loc and not is_remote_loc_only) else ""
+    if not loc and prefs.preferred_locations:
         loc = prefs.preferred_locations[0]
-    if not loc and prefs and getattr(prefs, "preferred_state", None):
+    if not loc and getattr(prefs, "preferred_state", None):
         loc = str(prefs.preferred_state)
     if not loc and profile and profile.location:
         loc = profile.location
 
-    pref_country = (getattr(prefs, "preferred_country", None) or "IN") if prefs else "IN"
-    radius_km = getattr(prefs, "max_distance_km", 100) if prefs else 100
-    nearby_cities = get_nearby_search_cities(loc, radius_km=radius_km if radius_km > 0 else 100)
+    pref_country = (
+        (country.strip().upper() if country else None)
+        or getattr(prefs, "preferred_country", None)
+        or infer_location_country_and_state(loc)[0]
+        or "IN"
+    )
+    pref_state = (
+        (state.strip() if state else None)
+        or getattr(prefs, "preferred_state", None)
+        or infer_location_country_and_state(loc)[1]
+    )
+    eff_radius = (
+        radius_km
+        if radius_km is not None
+        else (getattr(prefs, "max_distance_km", 100) if prefs else 100)
+    )
+    nearby_cities = get_nearby_search_cities(loc, radius_km=eff_radius if eff_radius > 0 else 100)
 
     sources = (await db.scalars(select(JobSource).where(JobSource.is_enabled.is_(True)))).all()
     if source_adapters:
@@ -691,9 +746,11 @@ async def run_autonomous_discovery(
                 }
             )
 
-    # 2. Poll configured ATS company boards & zero-key global remote feeds (fast single-user scoring)
+    # 2. Poll configured ATS company boards & global remote feeds (skip remote feeds when user wants onsite only!)
     for src in sources:
         if src.adapter_type.lower() in {"google_jobs", "adzuna", "jooble", "firecrawl"}:
+            continue
+        if mode == "onsite" and src.adapter_type.lower() in {"remotive", "remoteok", "arbeitnow"}:
             continue
         monitor_count = (
             await db.scalars(
@@ -759,6 +816,22 @@ async def run_autonomous_discovery(
     for m, j in candidate_rows:
         if not m.passed_deterministic_filter:
             continue
+        wp = classify_workplace(j.workplace_type, j.location, j.title)
+        if mode == "remote" and wp != "remote":
+            continue
+        if mode == "onsite":
+            if wp == "remote":
+                continue
+            ok_loc, _ = matches_onsite_location(
+                anchor_country=pref_country,
+                anchor_state=pref_state,
+                anchor_city=loc,
+                job_location=j.location,
+                workplace=wp,
+                radius_km=eff_radius,
+            )
+            if not ok_loc:
+                continue
         keep, reason = batch_decisions.get(j.id, evaluate_job_role_alignment(j, intent, m))
         if not keep:
             m.passed_deterministic_filter = False
@@ -778,8 +851,13 @@ async def run_autonomous_discovery(
             )
     await db.commit()
 
+    mode_label = (
+        f"Onsite/Hybrid ({', '.join(search_locations[:2])})"
+        if mode == "onsite"
+        else ("Remote" if mode == "remote" else f"Remote + Local ({', '.join(search_locations[:2])})")
+    )
     summary = (
-        f"Searched {', '.join(search_locations[:2])} for {', '.join(search_terms[:3])} across "
+        f"Searched {mode_label} for {', '.join(search_terms[:3])} across "
         f"{polled_sources} live sources: fetched {total_fetched} listings, added {total_created} new roles, "
         f"deduplicated {total_deduplicated}."
     )

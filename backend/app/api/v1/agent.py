@@ -123,6 +123,10 @@ async def start_autonomous_agent(
         current_user,
         keywords=payload.keywords,
         location=payload.location,
+        workplace_mode=payload.workplace_mode,
+        country=payload.country,
+        state=payload.state,
+        radius_km=payload.radius_km,
         source_adapters=payload.source_adapters or None,
     )
 
