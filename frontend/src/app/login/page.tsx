@@ -15,7 +15,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
-import { API_BASE, ApiError, apiFetch, setAuthToken } from "@/lib/api";
+import { API_BASE, ApiError, apiFetch, getEffectiveApiBase, setAuthToken } from "@/lib/api";
 import { AgentBackgroundScene } from "@/components/auth/agent-background-scene";
 
 type AuthMode = "login" | "register" | "verify" | "forgot" | "reset";
@@ -46,8 +46,10 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [hasToken, setHasToken] = useState(false);
+  const [googleAuthBase, setGoogleAuthBase] = useState(API_BASE);
 
   useEffect(() => {
+    setGoogleAuthBase(getEffectiveApiBase());
     if (typeof window === "undefined") return;
 
     const hash = window.location.hash || "";
@@ -359,7 +361,7 @@ export default function LoginPage() {
           {(mode === "login" || mode === "register") && (
             <form onSubmit={handleLoginOrRegister} className="mt-5 space-y-4">
               <a
-                href={`${API_BASE}/auth/google/login?mode=${mode}`}
+                href={`${googleAuthBase}/auth/google/login?mode=${mode}`}
                 className="flex w-full items-center justify-center gap-2.5 rounded-xl border border-white/15 bg-white px-4 py-2.5 text-sm font-semibold text-slate-900 shadow-sm transition hover:bg-slate-100"
               >
                 <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">

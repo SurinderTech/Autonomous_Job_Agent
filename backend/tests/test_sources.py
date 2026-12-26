@@ -245,3 +245,24 @@ async def test_firecrawl_scrape_fallback_and_search(monkeypatch):
         assert "PostgreSQL" in searched[0].required_skills
     finally:
         get_settings.cache_clear()
+
+
+def test_google_jobs_prioritizes_direct_ats_over_simplyhired():
+    from app.sources.serpapi_jobs import GoogleJobsSerpApiSource
+
+    src = GoogleJobsSerpApiSource()
+    norm = src.normalize(
+        {
+            "job_id": "gjob-1",
+            "title": "Full Stack Developer",
+            "company_name": "Synlumex AI",
+            "location": "Mohali, Punjab, India",
+            "description": "Python, FastAPI, Next.js",
+            "apply_options": [
+                {"title": "Apply on SimplyHired", "link": "https://www.simplyhired.co.in/job/xyz"},
+                {"title": "Apply on Lever", "link": "https://jobs.lever.co/synlumex/123"},
+            ],
+        }
+    )
+    assert norm.apply_url == "https://jobs.lever.co/synlumex/123"
+

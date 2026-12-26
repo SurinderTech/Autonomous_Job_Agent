@@ -1,5 +1,19 @@
-export const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
+export const DIRECT_API_BASE = (
+  process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1"
+).replace(/\/+$/, "");
+
+export const API_BASE = DIRECT_API_BASE;
+
+export function getEffectiveApiBase(): string {
+  if (typeof window !== "undefined") {
+    const host = window.location.hostname;
+    const isLocal = host === "localhost" || host === "127.0.0.1" || host === "[::1]";
+    if (!isLocal) {
+      return "/api/v1";
+    }
+  }
+  return DIRECT_API_BASE;
+}
 
 export function getAuthToken(): string | null {
   if (typeof window === "undefined") return null;
@@ -23,10 +37,10 @@ export class ApiError extends Error {
   }
 }
 
-export async function apiFetch<T>(
+export async function apiRawFetch(
   path: string,
   options: RequestInit = {}
-): Promise<T> {
+): Promise<Response> {
   const token = getAuthToken();
   const headers = new Headers(options.headers || {});
   if (!(options.body instanceof FormData) && !headers.has("Content-Type")) {
@@ -36,18 +50,42 @@ export async function apiFetch<T>(
     headers.set("Authorization", `Bearer ${token}`);
   }
 
-  let res: Response;
+  const primaryBase = getEffectiveApiBase();
+  const fallbackBase = primaryBase === "/api/v1" ? DIRECT_API_BASE : "/api/v1";
+
   try {
-    res = await fetch(`${API_BASE}${path}`, {
+    const res = await fetch(`${primaryBase}${path}`, {
       ...options,
       headers,
     });
+    if (res.status === 404 && primaryBase === "/api/v1" && fallbackBase !== primaryBase) {
+      return await fetch(`${fallbackBase}${path}`, { ...options, headers });
+    }
+    return res;
   } catch {
+    if (fallbackBase && fallbackBase !== primaryBase) {
+      try {
+        return await fetch(`${fallbackBase}${path}`, {
+          ...options,
+          headers,
+        });
+      } catch {
+        // fall through to descriptive error
+      }
+    }
     throw new ApiError(
       0,
-      `Unable to reach API at ${API_BASE}. Make sure the FastAPI server is running or try again.`
+      `Unable to reach API at ${primaryBase}. Make sure the FastAPI server is running or try again.`
     );
   }
+}
+
+export async function apiFetch<T>(
+  path: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const token = getAuthToken();
+  const res = await apiRawFetch(path, options);
 
   if (!res.ok) {
     let message = `Request failed (${res.status})`;

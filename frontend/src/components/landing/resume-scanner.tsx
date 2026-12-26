@@ -10,7 +10,7 @@ import {
   Sparkles,
   Upload,
 } from "lucide-react";
-import { API_BASE, ATSReport } from "@/lib/api";
+import { apiRawFetch, ATSReport } from "@/lib/api";
 
 interface PreviewScanResult {
   filename: string;
@@ -100,7 +100,7 @@ export function ResumeScannerSection({ isAuthenticated }: { isAuthenticated: boo
       if (targetRole.trim()) fd.append("target_job_title", targetRole.trim());
       if (targetJd.trim()) fd.append("target_job_description", targetJd.trim());
 
-      const res = await fetch(`${API_BASE}/profile/ats-preview`, {
+      const res = await apiRawFetch("/profile/ats-preview", {
         method: "POST",
         body: fd,
       });

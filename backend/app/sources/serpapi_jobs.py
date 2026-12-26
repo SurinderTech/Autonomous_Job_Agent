@@ -12,6 +12,54 @@ from app.sources.base import (
 )
 
 
+DIRECT_ATS_HINTS = (
+    "greenhouse.io",
+    "lever.co",
+    "ashbyhq.com",
+    "workable.com",
+    "smartrecruiters.com",
+    "recruitee.com",
+    "bamboohr.com",
+    "myworkdayjobs.com",
+    "zohorecruit",
+    "darwinbox",
+    "keka.com",
+    "rippling.com",
+)
+AGGREGATOR_HINTS = (
+    "simplyhired.",
+    "shine.com",
+    "talent.com",
+    "jobrapido.",
+    "jooble.",
+    "neuvoo.",
+    "adzuna.",
+    "foundit.",
+    "timesjobs.",
+    "naukri.com",
+    "indeed.",
+    "glassdoor.",
+    "ambitionbox.",
+    "linkedin.com",
+    "ziprecruiter.",
+)
+
+
+def _rank_apply_option(opt: dict[str, Any]) -> tuple[int, str]:
+    link = str(opt.get("link") or "").strip().lower()
+    title = str(opt.get("title") or "").strip().lower()
+    if any(d in link for d in DIRECT_ATS_HINTS):
+        return (0, link)
+    if "company website" in title or "apply on company" in title or "careers" in link:
+        return (1, link)
+    if any(d in link for d in AGGREGATOR_HINTS):
+        # Put SimplyHired/aggregators behind direct career sites, LinkedIn/Naukri slightly ahead of SimplyHired
+        if "simplyhired." in link:
+            return (4, link)
+        return (3, link)
+    return (2, link)
+
+
 class GoogleJobsSerpApiSource(JobSource):
     """
     Local onsite, hybrid & remote job search powered by SerpAPI Google Jobs
@@ -84,10 +132,14 @@ class GoogleJobsSerpApiSource(JobSource):
         apply_options = raw_job.get("apply_options") or []
         apply_url = ""
         if isinstance(apply_options, list):
-            for opt in apply_options:
-                if isinstance(opt, dict) and opt.get("link"):
-                    apply_url = str(opt["link"]).strip()
-                    break
+            valid_opts = [
+                opt
+                for opt in apply_options
+                if isinstance(opt, dict) and str(opt.get("link") or "").strip()
+            ]
+            if valid_opts:
+                valid_opts.sort(key=_rank_apply_option)
+                apply_url = str(valid_opts[0]["link"]).strip()
         if not apply_url:
             apply_url = str(raw_job.get("share_link") or "").strip()
 
@@ -95,7 +147,7 @@ class GoogleJobsSerpApiSource(JobSource):
         emp_type = (
             schedule_type.lower()
             if schedule_type
-            else infer_employment_type(title, f"{description} {ext_text}")
+            else (infer_employment_type(title, f"{description} {ext_text}") or "")
         )
         if "intern" in emp_type:
             emp_type = "internship"

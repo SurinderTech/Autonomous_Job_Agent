@@ -47,7 +47,15 @@ IGNORED_EMAIL_DOMAINS = ("example.com", "sentry.io", "w3.org", "schema.org", "wi
 
 
 def _extract_candidate_emails(html_text: str, plain_text: str) -> list[str]:
-    found = EMAIL_REGEX.findall(html_text or "") + EMAIL_REGEX.findall(plain_text or "")
+    deobfuscated = re.sub(
+        r"\s*(?:\[at\]|\(at\)|\{at\})\s*",
+        "@",
+        f"{html_text or ''}\n{plain_text or ''}",
+        flags=re.I,
+    )
+    deobfuscated = re.sub(r"\s*(?:\[dot\]|\(dot\)|\{dot\})\s*", ".", deobfuscated, flags=re.I)
+    mailto_hits = re.findall(r"mailto:([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})", html_text or "", re.I)
+    found = mailto_hits + EMAIL_REGEX.findall(deobfuscated)
     unique: list[str] = []
     seen: set[str] = set()
     for email in found:
@@ -228,14 +236,35 @@ async def scrape_job_posting_from_url(
         )
 
     apply_links: list[str] = []
+    fallback_apply_links: list[str] = []
+    ats_domains = (
+        "greenhouse.io",
+        "lever.co",
+        "ashbyhq.com",
+        "workable.com",
+        "smartrecruiters.com",
+        "recruitee.com",
+        "bamboohr.com",
+        "myworkdayjobs.com",
+    )
     for a in soup.find_all("a", href=True):
         href = str(a["href"]).strip()
         label = a.get_text(" ", strip=True).lower()
-        if any(k in label for k in ("apply", "submit application")) or any(
-            d in href.lower() for d in ("greenhouse.io", "lever.co", "ashbyhq.com", "workable.com")
-        ):
-            if href.startswith(("http://", "https://")) and href not in apply_links:
+        if not href.startswith(("http://", "https://")):
+            continue
+        is_ats = any(d in href.lower() for d in ats_domains)
+        is_apply_cta = any(
+            k in label
+            for k in ("apply", "submit application", "apply on company", "quick apply")
+        )
+        if is_ats:
+            if href not in apply_links:
                 apply_links.append(href)
+        elif is_apply_cta and href.rstrip("/") != final_url.rstrip("/"):
+            if href not in fallback_apply_links:
+                fallback_apply_links.append(href)
+    if not apply_links:
+        apply_links = fallback_apply_links
 
     recruiter_emails = _extract_candidate_emails(
         html_content, f"{og_desc}\n{plain_text}"

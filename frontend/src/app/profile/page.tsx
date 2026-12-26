@@ -13,7 +13,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import { API_BASE, apiFetch, ATSReport, getAuthToken } from "@/lib/api";
+import { apiFetch, apiRawFetch, ATSReport } from "@/lib/api";
 import { Badge, Button, Card, Input, Textarea } from "@/components/ui";
 
 interface Skill {
@@ -179,10 +179,7 @@ export default function ProfilePage() {
   });
 
   async function handleDownloadResume() {
-    const token = getAuthToken();
-    const res = await fetch(`${API_BASE}/profile/resume/download`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    });
+    const res = await apiRawFetch("/profile/resume/download");
     if (!res.ok) return;
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);

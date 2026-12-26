@@ -166,6 +166,28 @@ async def inspect_application_form(
         logger.info(f"Direct form HTML inspect fallback for {safe_url}: {exc}")
 
     soup = BeautifulSoup(html_text or "", "html.parser")
+    # Follow embedded ATS iframes (Greenhouse/Ashby embeds often put the form inside an iframe)
+    for iframe in soup.find_all("iframe", src=True):
+        iframe_src = str(iframe.get("src") or "").strip()
+        if iframe_src.startswith(("http://", "https://")) and any(
+            d in iframe_src.lower()
+            for d in ("greenhouse.io", "lever.co", "ashbyhq.com", "workable.com", "smartrecruiters.com", "recruitee.com")
+        ):
+            try:
+                async with httpx.AsyncClient(timeout=12.0) as client:
+                    if_resp = await client.get(
+                        validate_external_url(iframe_src),
+                        headers={"User-Agent": "Mozilla/5.0 (compatible; AutonomousJobAgent/1.0)"},
+                        follow_redirects=True,
+                    )
+                    if if_resp.status_code < 400 and "<input" in if_resp.text.lower():
+                        soup = BeautifulSoup(if_resp.text[: 2 * 1024 * 1024], "html.parser")
+                        safe_url = str(if_resp.url)
+                        platform = detect_ats_platform(safe_url)
+                        break
+            except Exception:
+                continue
+
     detected_fields: list[dict[str, Any]] = []
     unresolved_questions: list[dict[str, Any]] = []
 
@@ -384,85 +406,307 @@ async def _execute_via_browserless_function(
     submit: bool,
     resume_b64: str | None,
     resume_filename: str,
+    candidate_full_name: str = "",
 ) -> dict[str, Any]:
-    """Serverless-safe Browserless v2 /function fallback using pure HTTPS (no local Node driver needed)."""
+    """Serverless-safe Browserless v2 /function engine with iframe, Apply-CTA navigation, and React-safe filling."""
     js_code = """
 export default async ({ page, context }) => {
+  await page.setUserAgent(
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36'
+  );
   await page.setViewport({ width: 1280, height: 900 });
   await page.goto(context.url, { waitUntil: 'domcontentloaded', timeout: 30000 });
-  await new Promise((r) => setTimeout(r, 1000));
+  await new Promise((r) => setTimeout(r, 1500));
+
+  let activePage = page;
   const steps = [{ step: 1, action: 'navigate', detail: context.url, status: 'done' }];
+
+  const detectBlocker = async (targetPage) => {
+    try {
+      return await targetPage.evaluate(() => {
+        const title = (document.title || '').toLowerCase();
+        const body = ((document.body && document.body.innerText) || '').toLowerCase().slice(0, 3500);
+        const inputs = document.querySelectorAll(
+          'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]), textarea, select, input[type="file"]'
+        ).length;
+        if (
+          /just a moment|checking your browser|attention required|cloudflare|verify you are human|are you a robot|access denied/i.test(title + ' ' + body) &&
+          inputs < 2
+        ) {
+          return 'blocked_by_protection';
+        }
+        if (
+          /sign in to apply|log in to apply|sign in to continue|log in to continue|create an account to apply|please log in|sign in with google/i.test(body) &&
+          inputs < 3
+        ) {
+          return 'login_required';
+        }
+        return null;
+      });
+    } catch {
+      return null;
+    }
+  };
+
+  const countFillableAcrossFrames = async (targetPage) => {
+    let total = 0;
+    for (const frame of [targetPage.mainFrame(), ...targetPage.frames()]) {
+      try {
+        const c = await frame.evaluate(() =>
+          document.querySelectorAll(
+            'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]), textarea, select, input[type="file"]'
+          ).length
+        );
+        total += Number(c || 0);
+      } catch {}
+    }
+    return total;
+  };
+
+  let blocker = await detectBlocker(activePage);
+  let inputCount = await countFillableAcrossFrames(activePage);
+
+  // Many job pages (SimplyHired, Lever, Ashby, career listings) show an "Apply" CTA before revealing form fields.
+  if (!blocker && inputCount < 2) {
+    try {
+      const popupPromise = activePage.browser()
+        .waitForTarget((t) => t.opener() === activePage.target(), { timeout: 4500 })
+        .catch(() => null);
+
+      const clickedApply = await activePage.evaluate(() => {
+        const els = Array.from(document.querySelectorAll('a, button, [role="button"]'));
+        const candidates = els.filter((el) => {
+          const rect = el.getBoundingClientRect();
+          if (rect.width === 0 || rect.height === 0) return false;
+          const txt = (el.innerText || el.textContent || el.getAttribute('aria-label') || '').replace(/\\s+/g, ' ').trim();
+          if (!txt || txt.length > 55) return false;
+          if (/sign in|log in|register|save job|share|report|privacy|cookie/i.test(txt)) return false;
+          return /\\b(apply now|apply for this job|apply on company|quick apply|easy apply|continue to apply|apply to job|apply today|apply)\\b/i.test(txt);
+        });
+        if (!candidates.length) return null;
+        // Prefer direct non-nav buttons/links mentioning "apply now" or "company"
+        candidates.sort((a, b) => {
+          const ta = (a.innerText || a.textContent || '').toLowerCase();
+          const tb = (b.innerText || b.textContent || '').toLowerCase();
+          const score = (t, node) =>
+            (t.includes('company') ? 0 : t.includes('now') || t.includes('this job') ? 1 : 2) +
+            (node.closest('nav, header, footer') ? 5 : 0);
+          return score(ta, a) - score(tb, b);
+        });
+        const best = candidates[0];
+        const label = (best.innerText || best.textContent || '').replace(/\\s+/g, ' ').trim();
+        best.click();
+        return label;
+      });
+
+      if (clickedApply) {
+        await new Promise((r) => setTimeout(r, 2500));
+        const popupTarget = await popupPromise;
+        if (popupTarget) {
+          const newPage = await popupTarget.page().catch(() => null);
+          if (newPage) {
+            activePage = newPage;
+            await new Promise((r) => setTimeout(r, 1800));
+          }
+        }
+        steps[0].detail = `${activePage.url()} (clicked "${clickedApply}")`;
+        blocker = await detectBlocker(activePage);
+        inputCount = await countFillableAcrossFrames(activePage);
+      }
+    } catch {}
+  }
+
+  const frames = [activePage.mainFrame(), ...activePage.frames()];
+  let filledFullNameOnce = false;
+  let filledCount = 0;
 
   for (let i = 0; i < context.fields.length; i++) {
     const f = context.fields[i];
     const stepNo = i + 2;
     try {
       if (f.type === 'file') {
-        const uploaded = await page.evaluate((sel, b64, name) => {
-          if (!b64) return 'no_file';
-          const el = document.querySelector(sel) || document.querySelector('input[type="file"]');
-          if (!el) return 'not_found';
-          const bin = atob(b64);
-          const arr = new Uint8Array(bin.length);
-          for (let k = 0; k < bin.length; k++) arr[k] = bin.charCodeAt(k);
-          const file = new File([arr], name || 'resume.pdf', { type: 'application/octet-stream' });
-          const dt = new DataTransfer();
-          dt.items.add(file);
-          el.files = dt.files;
-          el.dispatchEvent(new Event('change', { bubbles: true }));
-          return 'done';
-        }, f.selector || '', context.resumeB64 || '', context.resumeFilename || 'resume.pdf');
-        steps.push({ ...f, step: stepNo, action: 'upload_resume', status: uploaded === 'done' ? 'done' : `skipped_${uploaded}` });
+        let uploadRes = 'not_found';
+        if (!context.resumeB64) {
+          uploadRes = 'no_file';
+        } else {
+          for (const frame of frames) {
+            try {
+              const r = await frame.evaluate((sel, b64, name) => {
+                const el = (sel ? document.querySelector(sel) : null) || document.querySelector('input[type="file"]');
+                if (!el) return 'not_found';
+                const bin = atob(b64);
+                const arr = new Uint8Array(bin.length);
+                for (let k = 0; k < bin.length; k++) arr[k] = bin.charCodeAt(k);
+                const file = new File([arr], name || 'resume.pdf', { type: name.endsWith('.docx') ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'application/pdf' });
+                const dt = new DataTransfer();
+                dt.items.add(file);
+                el.files = dt.files;
+                el.dispatchEvent(new Event('change', { bubbles: true }));
+                el.dispatchEvent(new Event('input', { bubbles: true }));
+                return 'done';
+              }, f.selector || '', context.resumeB64 || '', context.resumeFilename || 'resume.pdf');
+              if (r === 'done') {
+                uploadRes = 'done';
+                break;
+              }
+            } catch {}
+          }
+        }
+        if (uploadRes === 'done') filledCount += 1;
+        steps.push({ ...f, step: stepNo, action: 'upload_resume', status: uploadRes === 'done' ? 'done' : `skipped_${uploadRes}` });
         continue;
       }
+
       if (!f.value) {
         steps.push({ ...f, step: stepNo, action: 'fill_field', status: 'skipped_empty' });
         continue;
       }
-      const res = await page.evaluate((sel, label, val) => {
-        let el = sel ? document.querySelector(sel) : null;
-        if (!el && label) {
-          const inputs = Array.from(document.querySelectorAll('input, textarea, select'));
-          const low = label.toLowerCase();
-          el = inputs.find((n) => ((n.getAttribute('aria-label') || n.getAttribute('placeholder') || n.name || '').toLowerCase().includes(low))) || null;
-        }
-        if (!el) return 'not_found';
-        el.focus();
-        if (el.tagName.toLowerCase() === 'select') {
-          const opt = Array.from(el.options).find((o) => o.value === val || o.text.toLowerCase().includes(val.toLowerCase()));
-          if (opt) el.value = opt.value;
-        } else {
-          el.value = val;
-        }
-        el.dispatchEvent(new Event('input', { bubbles: true }));
-        el.dispatchEvent(new Event('change', { bubbles: true }));
-        return 'done';
-      }, f.selector || '', f.label || '', String(f.value));
-      steps.push({ ...f, step: stepNo, action: 'fill_field', status: res === 'done' ? 'done' : 'skipped_not_found' });
+
+      let fieldRes = 'not_found';
+      for (const frame of frames) {
+        try {
+          const r = await frame.evaluate((sel, key, label, type, val, fullName, alreadyFull) => {
+            const setReactValue = (el, v) => {
+              el.focus();
+              if (el.tagName.toLowerCase() === 'select') {
+                const lowV = v.toLowerCase();
+                const opt = Array.from(el.options).find((o) => o.value === v || (o.text || '').toLowerCase().includes(lowV));
+                if (!opt) return false;
+                const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')?.set;
+                if (setter) setter.call(el, opt.value); else el.value = opt.value;
+              } else {
+                const proto = el.tagName.toLowerCase() === 'textarea' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
+                const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+                if (setter) setter.call(el, v); else el.value = v;
+              }
+              el.dispatchEvent(new Event('input', { bubbles: true }));
+              el.dispatchEvent(new Event('change', { bubbles: true }));
+              el.dispatchEvent(new Event('blur', { bubbles: true }));
+              return true;
+            };
+
+            const isUsable = (n) => {
+              if (!n) return false;
+              const t = (n.getAttribute('type') || '').toLowerCase();
+              return !['hidden', 'submit', 'button', 'reset', 'image', 'file'].includes(t) && !n.disabled;
+            };
+
+            let el = null;
+            if (sel) {
+              try {
+                const found = document.querySelector(sel);
+                if (isUsable(found)) el = found;
+              } catch {}
+            }
+
+            if (!el) {
+              const all = Array.from(document.querySelectorAll('input, textarea, select')).filter(isUsable);
+              const metaOf = (n) => {
+                const id = n.getAttribute('id') || '';
+                const lblFor = id ? document.querySelector(`label[for="${CSS.escape(id)}"]`)?.textContent : '';
+                const wrapLbl = n.closest('label')?.textContent || '';
+                const groupLbl = n.closest('div, fieldset, li')?.querySelector('label, span')?.textContent || '';
+                return [
+                  n.getAttribute('name'),
+                  id,
+                  n.getAttribute('aria-label'),
+                  n.getAttribute('placeholder'),
+                  n.getAttribute('autocomplete'),
+                  n.getAttribute('data-qa'),
+                  lblFor,
+                  wrapLbl,
+                  groupLbl,
+                ].filter(Boolean).join(' ').toLowerCase();
+              };
+
+              const lowKey = (key || '').toLowerCase();
+              const lowLbl = (label || '').toLowerCase();
+              const synonyms = [];
+              if (lowKey.includes('first')) synonyms.push('first', 'given-name', 'fname');
+              if (lowKey.includes('last')) synonyms.push('last', 'family-name', 'lname', 'surname');
+              if (lowKey.includes('email') || type === 'email') synonyms.push('email', 'e-mail');
+              if (lowKey.includes('phone') || type === 'tel') synonyms.push('phone', 'mobile', 'tel', 'whatsapp');
+              if (lowKey.includes('linkedin')) synonyms.push('linkedin');
+              if (lowKey.includes('github')) synonyms.push('github');
+              if (lowKey.includes('portfolio') || lowKey.includes('website')) synonyms.push('portfolio', 'website', 'personal site', 'blog', 'url');
+
+              el = all.find((n) => {
+                if (type === 'email' && (n.getAttribute('type') || '').toLowerCase() === 'email') return true;
+                if (type === 'tel' && (n.getAttribute('type') || '').toLowerCase() === 'tel') return true;
+                const m = metaOf(n);
+                if (lowLbl && m.includes(lowLbl)) return true;
+                return synonyms.some((syn) => m.includes(syn));
+              }) || null;
+
+              // Full-name single-input fallback (e.g. Lever/Ashby use a single "Full name" field)
+              if (!el && !alreadyFull && fullName && (lowKey.includes('first') || lowKey.includes('last'))) {
+                const fullInput = all.find((n) => {
+                  const m = metaOf(n);
+                  const nm = (n.getAttribute('name') || '').toLowerCase();
+                  return nm === 'name' || m.includes('full name') || m.includes('your name') || m.includes('candidate name');
+                });
+                if (fullInput) {
+                  return setReactValue(fullInput, fullName) ? 'done_fullname' : 'not_found';
+                }
+              }
+            }
+
+            if (!el) return 'not_found';
+            return setReactValue(el, val) ? 'done' : 'not_found';
+          }, f.selector || '', f.key || '', f.label || '', f.type || 'text', String(f.value), context.fullName || '', filledFullNameOnce);
+
+          if (r === 'done' || r === 'done_fullname') {
+            fieldRes = 'done';
+            if (r === 'done_fullname') filledFullNameOnce = true;
+            break;
+          }
+        } catch {}
+      }
+
+      if (fieldRes === 'done') filledCount += 1;
+      steps.push({ ...f, step: stepNo, action: 'fill_field', status: fieldRes === 'done' ? 'done' : 'skipped_not_found' });
     } catch (err) {
       steps.push({ ...f, step: stepNo, action: 'fill_field', status: 'failed', error: String(err) });
     }
   }
 
-  let finalStatus = 'filled_preview';
-  if (context.submit) {
-    const clicked = await page.evaluate(() => {
-      const btn = document.querySelector('button[type="submit"], input[type="submit"]') ||
-        Array.from(document.querySelectorAll('button')).find((b) => /submit|apply/i.test(b.textContent || ''));
-      if (!btn) return false;
-      btn.click();
-      return true;
-    });
-    if (clicked) {
-      await new Promise((r) => setTimeout(r, 2000));
-      finalStatus = 'submitted';
-      steps.push({ step: steps.length + 1, action: 'submit', detail: page.url(), status: 'done' });
-    } else {
-      steps.push({ step: steps.length + 1, action: 'submit', detail: 'Submit button not found automatically', status: 'needs_manual_submit' });
+  let finalStatus = 'no_form_found';
+  if (filledCount === 0) {
+    finalStatus = blocker || 'no_form_found';
+  } else {
+    finalStatus = 'filled_preview';
+    if (context.submit) {
+      let submitted = false;
+      for (const frame of [activePage.mainFrame(), ...activePage.frames()]) {
+        try {
+          const clicked = await frame.evaluate(() => {
+            const btns = Array.from(document.querySelectorAll('button[type="submit"], input[type="submit"], button'));
+            const btn = btns.find((b) => {
+              const t = (b.innerText || b.textContent || b.value || '').trim().toLowerCase();
+              if (b.matches('button[type="submit"], input[type="submit"]') && !/search|subscribe|newsletter/i.test(t)) return true;
+              return /^(submit|submit application|send application|apply now)$/i.test(t);
+            });
+            if (!btn) return false;
+            btn.click();
+            return true;
+          });
+          if (clicked) {
+            submitted = true;
+            await new Promise((r) => setTimeout(r, 2500));
+            finalStatus = 'submitted';
+            steps.push({ step: steps.length + 1, action: 'submit', detail: activePage.url(), status: 'done' });
+            break;
+          }
+        } catch {}
+      }
+      if (!submitted) {
+        steps.push({ step: steps.length + 1, action: 'submit', detail: 'Submit button not found automatically', status: 'needs_manual_submit' });
+      }
     }
   }
-  const screenshotB64 = await page.screenshot({ encoding: 'base64', fullPage: false });
-  return { finalStatus, steps, screenshotB64 };
+
+  const screenshotB64 = await activePage.screenshot({ encoding: 'base64', fullPage: false }).catch(() => null);
+  return { finalStatus, finalUrl: activePage.url(), filledCount, steps, screenshotB64 };
 };
 """.strip()
 
@@ -478,25 +722,56 @@ export default async ({ page, context }) => {
                     "submit": submit,
                     "resumeB64": resume_b64 or "",
                     "resumeFilename": resume_filename,
+                    "fullName": candidate_full_name,
                 },
             },
         )
         resp.raise_for_status()
         data = resp.json()
 
-    final_status = str(data.get("finalStatus") or "filled_preview")
+    final_status = str(data.get("finalStatus") or "no_form_found")
+    final_url = str(data.get("finalUrl") or plan["url"])
+    if "filledCount" in data:
+        filled_count = int(data.get("filledCount") or 0)
+    else:
+        step_done = sum(
+            1
+            for s in (data.get("steps") or [])
+            if s.get("status") == "done" and s.get("action") in {"fill_field", "upload_resume"}
+        )
+        filled_count = step_done or (1 if final_status in {"filled_preview", "submitted"} else 0)
+    total_fields = len(plan.get("fields") or [])
+    executed = final_status in {"filled_preview", "submitted"} and filled_count > 0
+
+    if final_status == "submitted":
+        msg = f"Application submitted via Browserless cloud browser ({filled_count}/{total_fields} fields filled)."
+    elif final_status == "filled_preview":
+        msg = f"Filled {filled_count}/{total_fields} field(s) in Browserless cloud preview. Review screenshot and click Auto-Fill & Submit when ready."
+    elif final_status == "blocked_by_protection":
+        msg = (
+            f"Target site ({final_url}) showed Cloudflare / CAPTCHA anti-bot protection before exposing an application form. "
+            "Open the direct career link manually or apply by HR email instead."
+        )
+    elif final_status == "login_required":
+        msg = (
+            f"Target site ({final_url}) requires signing in before showing its application form. "
+            "Open the direct company career URL or apply via HR email instead."
+        )
+    else:
+        msg = (
+            f"No fillable application form fields were found at {final_url} (0/{total_fields} matched). "
+            "This page appears to be a job board/aggregator listing rather than a direct Greenhouse/Lever/Ashby form — "
+            "click 'Apply on company site' in the screenshot link or paste the direct career form URL."
+        )
+
     return {
-        "url": plan["url"],
-        "platform": plan["platform"],
+        "url": final_url,
+        "platform": detect_ats_platform(final_url) if final_url != plan["url"] else plan["platform"],
         "fields": plan["fields"],
         "steps": data.get("steps") or plan["steps"],
         "status": final_status,
-        "executed": True,
-        "message": (
-            "Application submitted via Browserless cloud browser."
-            if final_status == "submitted"
-            else "Form fields filled in Browserless cloud preview. Review screenshot and click Submit when ready."
-        ),
+        "executed": executed,
+        "message": msg,
         "screenshot_b64": data.get("screenshotB64"),
     }
 
@@ -529,6 +804,7 @@ async def execute_playwright_auto_apply(
         or (profile.resume_filename if profile else None)
         or "resume.pdf"
     )
+    candidate_full_name = (user.full_name or user.email.split("@")[0]).strip()
 
     if os.getenv("VERCEL") and not ws_endpoint and not fn_url:
         return {
@@ -554,6 +830,7 @@ async def execute_playwright_auto_apply(
                     submit=submit,
                     resume_b64=active_resume_b64,
                     resume_filename=active_resume_name,
+                    candidate_full_name=candidate_full_name,
                 )
             except Exception as fn_exc:
                 logger.warning(f"Browserless /function fallback failed for {plan['url']}: {fn_exc}")
@@ -663,8 +940,9 @@ async def execute_playwright_auto_apply(
                             }
                         )
 
-                final_status = "filled_preview"
-                if submit:
+                filled_count = sum(1 for s in executed_steps if s.get("status") == "done" and s.get("action") in {"fill_field", "upload_resume"})
+                final_status = "filled_preview" if filled_count > 0 else "no_form_found"
+                if submit and filled_count > 0:
                     submit_btn = page.locator(
                         'button[type="submit"], input[type="submit"], button:has-text("Submit"), button:has-text("Apply")'
                     ).first
@@ -705,11 +983,15 @@ async def execute_playwright_auto_apply(
             "fields": plan["fields"],
             "steps": executed_steps,
             "status": final_status,
-            "executed": True,
+            "executed": filled_count > 0,
             "message": (
-                "Application submitted via Playwright."
+                f"Application submitted via Playwright ({filled_count}/{len(plan['fields'])} fields filled)."
                 if final_status == "submitted"
-                else "Form fields filled in Chromium preview. Review screenshot and click Submit when ready."
+                else (
+                    f"Filled {filled_count}/{len(plan['fields'])} form field(s) in Chromium preview. Review screenshot and click Submit when ready."
+                    if filled_count > 0
+                    else f"No fillable form fields found at {plan['url']} (0/{len(plan['fields'])} matched)."
+                )
             ),
             "screenshot_b64": screenshot_b64,
         }
@@ -723,6 +1005,7 @@ async def execute_playwright_auto_apply(
                     submit=submit,
                     resume_b64=active_resume_b64,
                     resume_filename=active_resume_name,
+                    candidate_full_name=candidate_full_name,
                 )
             except Exception as fn_exc:
                 logger.warning(f"Browserless /function fallback failed: {fn_exc}")

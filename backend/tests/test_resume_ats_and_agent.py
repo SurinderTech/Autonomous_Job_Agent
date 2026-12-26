@@ -485,3 +485,52 @@ async def test_email_sanitizer_blocks_placeholders_hallucinated_urls_and_renders
     finally:
         get_settings.cache_clear()
 
+
+@pytest.mark.asyncio
+async def test_browserless_reports_no_form_found_when_zero_fields_filled(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from app.engine.auto_apply import _execute_via_browserless_function
+    from app.engine.direct_agent import _extract_candidate_emails
+
+    # Verify obfuscated & mailto email extraction
+    emails = _extract_candidate_emails(
+        '<a href="mailto:careers@acme-ai.io">Email us</a>',
+        "Or send to talent [at] acme-ai [dot] io",
+    )
+    assert "careers@acme-ai.io" in emails
+    assert "talent@acme-ai.io" in emails
+
+    plan = {
+        "url": "https://www.simplyhired.co.in/job/abc",
+        "platform": "generic",
+        "fields": [{"key": "first_name", "label": "First Name", "type": "text", "selector": "input", "value": "Surinder"}],
+        "steps": [],
+    }
+    with respx.mock(assert_all_called=True) as mock:
+        mock.post("https://production-sfo.browserless.io/function?token=tok_123").respond(
+            200,
+            json={
+                "finalStatus": "no_form_found",
+                "finalUrl": "https://www.simplyhired.co.in/job/abc",
+                "filledCount": 0,
+                "steps": [
+                    {"step": 1, "action": "navigate", "detail": "https://www.simplyhired.co.in/job/abc", "status": "done"},
+                    {"step": 2, "action": "fill_field", "key": "first_name", "status": "skipped_not_found"},
+                ],
+                "screenshotB64": "AQID",
+            },
+        )
+        res = await _execute_via_browserless_function(
+            "https://production-sfo.browserless.io/function?token=tok_123",
+            plan,
+            submit=True,
+            resume_b64=None,
+            resume_filename="resume.pdf",
+            candidate_full_name="Surinder Kumar",
+        )
+        assert res["status"] == "no_form_found"
+        assert res["executed"] is False
+        assert "No fillable application form fields were found" in res["message"]
+
+

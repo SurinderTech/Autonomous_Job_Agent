@@ -661,6 +661,14 @@ function AgentStudioContent() {
                         ? `Master: ${inspected.resume_filename}`
                         : "Upload Master Resume above"}
                     </Badge>
+                    <a
+                      href={inspected.job.apply_url || inspected.job.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 rounded-full border border-sky-500/40 bg-sky-500/15 px-2.5 py-0.5 text-[11px] font-medium text-sky-200 hover:bg-sky-500/25"
+                    >
+                      Open Job Page ↗
+                    </a>
                   </div>
                 </div>
                 {inspected.job.blocked_reason && (
@@ -782,6 +790,11 @@ function AgentStudioContent() {
                       onChange={(e) => setRecipientEmail(e.target.value)}
                       placeholder="hr@company.com or recruiter@company.com"
                     />
+                    {inspected.job.recruiter_emails.length === 0 && !recipientEmail.trim() && (
+                      <p className="mt-1 text-[11px] text-amber-300/90">
+                        No HR email was listed on this posting. Paste the company&apos;s hiring email above or apply via the form on the right.
+                      </p>
+                    )}
                   </div>
                   <div>
                     <label className="mb-1 block text-xs text-slate-400">Email Subject</label>
@@ -929,19 +942,18 @@ function AgentStudioContent() {
                             </Link>
                           </div>
                         )}
-                      </div>
-                      <div className="space-y-1.5">
-                        {autoApplyResult.steps.map((st, idx) => (
-                          <div
-                            key={idx}
-                            className="flex items-center justify-between rounded-md border border-slate-800 bg-[#0b0f17] px-3 py-1.5 text-xs"
-                          >
-                            <span className="text-slate-200">
-                              Step {st.step}: {st.label || st.action || st.detail}
-                            </span>
-                            <Badge>{st.status}</Badge>
+                        {!autoApplyResult.executed && autoApplyResult.url && (
+                          <div className="mt-2">
+                            <a
+                              href={autoApplyResult.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 rounded-md bg-white/10 px-2.5 py-1 font-semibold text-white hover:bg-white/20"
+                            >
+                              Open Target Page Directly ↗
+                            </a>
                           </div>
-                        ))}
+                        )}
                       </div>
                       {autoApplyResult.screenshot_b64 && (
                         <div>
@@ -956,6 +968,19 @@ function AgentStudioContent() {
                           />
                         </div>
                       )}
+                      <div className="space-y-1.5">
+                        {autoApplyResult.steps.map((st, idx) => (
+                          <div
+                            key={idx}
+                            className="flex items-center justify-between rounded-md border border-slate-800 bg-[#0b0f17] px-3 py-1.5 text-xs"
+                          >
+                            <span className="text-slate-200">
+                              Step {st.step}: {st.label || st.action || st.detail}
+                            </span>
+                            <Badge>{st.status}</Badge>
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   )}
                 </Card>
