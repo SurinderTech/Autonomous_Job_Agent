@@ -1,0 +1,23 @@
+name: 🚀 Feature Request
+description: Suggest a new job source, automation workflow, or dashboard improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping shape **AutoApplyAgent**! Let us know what capability would save you the most time.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      placeholder: Describe the job-search bottleneck or missing filter...
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Describe the ideal workflow
+      placeholder: How should AutoApplyAgent handle this?
+    validations:
+      required: true

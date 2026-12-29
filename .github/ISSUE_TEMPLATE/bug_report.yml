@@ -1,0 +1,22 @@
+name: 🐛 Bug Report
+description: Report an issue on https://autoapplyagent.tech
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Found something broken on **https://autoapplyagent.tech**? Please describe what happened (do not include personal passwords or tokens).
+  - type: input
+    id: page
+    attributes:
+      label: Page / Feature
+      placeholder: e.g. Command Center, Resume ATS Scanner, Remote vs Nearby Split
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened vs. what you expected
+    validations:
+      required: true

@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 320" width="1160" height="320" role="img" aria-label="3x Daily Autopilot Schedule and PDF Execution Report Preview">
+  <defs>
+    <linearGradient id="sbg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b1020"/>
+      <stop offset="100%" stop-color="#171230"/>
+    </linearGradient>
+    <linearGradient id="sline" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="50%" stop-color="#8b5cf6"/>
+      <stop offset="100%" stop-color="#10b981"/>
+    </linearGradient>
+  </defs>
+  <style>
+    .pulseDot { animation: pulseD 2s ease-in-out infinite; }
+    .beam { stroke-dasharray: 8 6; animation: beamMove 1.6s linear infinite; }
+    @keyframes pulseD { 0%,100% { r: 6; opacity: 1; } 50% { r: 9; opacity: 0.45; } }
+    @keyframes beamMove { to { stroke-dashoffset: -28; } }
+  </style>
+
+  <rect width="1160" height="320" rx="20" fill="url(#sbg)" stroke="#334155" stroke-width="1.2"/>
+
+  <!-- Left: 3x Daily Schedule Timeline -->
+  <g transform="translate(36, 32)">
+    <text x="0" y="22" fill="#ffffff" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="18" font-weight="700">3x Daily Cloud Autopilot Cadence (Asia/Kolkata IST)</text>
+    <text x="0" y="44" fill="#94a3b8" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12.5">Only evaluates openings posted within 24 hours to 4 days max — never stale listings</text>
+
+    <line x1="36" y1="114" x2="540" y2="114" stroke="#1e293b" stroke-width="4"/>
+    <line x1="36" y1="114" x2="540" y2="114" stroke="url(#sline)" stroke-width="3.5" class="beam"/>
+
+    <!-- 9 AM -->
+    <g transform="translate(20, 74)">
+      <circle cx="60" cy="40" r="6" fill="#38bdf8" class="pulseDot"/>
+      <rect x="0" y="64" width="150" height="104" rx="12" fill="#0f172a" stroke="#38bdf8" stroke-opacity="0.6"/>
+      <text x="75" y="90" text-anchor="middle" fill="#7dd3fc" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="14" font-weight="800">09:00 AM IST</text>
+      <text x="75" y="112" text-anchor="middle" fill="#e2e8f0" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11.5">Morning Fresh Crawl</text>
+      <text x="75" y="130" text-anchor="middle" fill="#94a3b8" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11">+ Match &amp; Apply</text>
+      <text x="75" y="148" text-anchor="middle" fill="#34d399" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">+ PDF Report #1</text>
+    </g>
+
+    <!-- 2 PM -->
+    <g transform="translate(205, 74)">
+      <circle cx="75" cy="40" r="6" fill="#8b5cf6" class="pulseDot"/>
+      <rect x="0" y="64" width="150" height="104" rx="12" fill="#0f172a" stroke="#8b5cf6" stroke-opacity="0.6"/>
+      <text x="75" y="90" text-anchor="middle" fill="#c4b5fd" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="14" font-weight="800">02:00 PM IST</text>
+      <text x="75" y="112" text-anchor="middle" fill="#e2e8f0" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11.5">Midday ATS Refresh</text>
+      <text x="75" y="130" text-anchor="middle" fill="#94a3b8" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11">+ HR Outreach</text>
+      <text x="75" y="148" text-anchor="middle" fill="#34d399" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">+ PDF Report #2</text>
+    </g>
+
+    <!-- 8 PM -->
+    <g transform="translate(390, 74)">
+      <circle cx="75" cy="40" r="6" fill="#10b981" class="pulseDot"/>
+      <rect x="0" y="64" width="150" height="104" rx="12" fill="#0f172a" stroke="#10b981" stroke-opacity="0.7"/>
+      <text x="75" y="90" text-anchor="middle" fill="#6ee7b7" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="14" font-weight="800">08:00 PM IST</text>
+      <text x="75" y="112" text-anchor="middle" fill="#e2e8f0" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11.5">Evening Sweep</text>
+      <text x="75" y="130" text-anchor="middle" fill="#94a3b8" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11">+ Form Submissions</text>
+      <text x="75" y="148" text-anchor="middle" fill="#34d399" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">+ PDF Report #3</text>
+    </g>
+  </g>
+
+  <!-- Right: Sample PDF Execution Report Card -->
+  <g transform="translate(612, 28)">
+    <rect width="512" height="264" rx="16" fill="#ffffff" stroke="#cbd5e1"/>
+    <rect width="512" height="48" rx="16" fill="#312e81"/>
+    <rect x="0" y="24" width="512" height="24" fill="#312e81"/>
+    <text x="20" y="24" fill="#ffffff" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="13.5" font-weight="700">AutoApply_Report_IST.pdf (Attached to Inbox)</text>
+    <text x="20" y="40" fill="#c7d2fe" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="10.5">Freshness Filter: Last 24h - 4 Days · Full Audit Trail</text>
+
+    <g transform="translate(18, 62)" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11">
+      <rect width="476" height="90" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+      <text x="14" y="20" fill="#0f172a" font-size="12.5" font-weight="700">#1. AI Engineer — Full-Stack Platform</text>
+      <text x="462" y="20" text-anchor="end" fill="#059669" font-weight="700">92% Match</text>
+      <text x="14" y="39" fill="#0369a1" font-weight="600">[REMOTE] Worldwide · Posted: 11h ago · Applied: 09:02 AM IST</text>
+      <text x="14" y="57" fill="#334155">HR Email: SENT (careers@...) · Resume: Tailored PDF/DOCX</text>
+      <text x="14" y="75" fill="#4f46e5" font-weight="600">Link: Verified direct posting URL included</text>
+
+      <rect y="100" width="476" height="86" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+      <text x="14" y="120" fill="#0f172a" font-size="12.5" font-weight="700">#2. Python Backend Developer (Onsite / Hybrid)</text>
+      <text x="462" y="120" text-anchor="end" fill="#059669" font-weight="700">89% Match</text>
+      <text x="14" y="139" fill="#6d28d9" font-weight="600">[ONSITE] Mohali, Punjab · 12 km · Posted: 1d ago · Applied: 02:04 PM IST</text>
+      <text x="14" y="157" fill="#334155">Career Form: SUBMITTED (ATS Direct) · Resume: Master PDF</text>
+      <text x="14" y="174" fill="#4f46e5" font-weight="600">Link: Direct career form receipt logged in Dashboard</text>
+    </g>
+  </g>
+</svg>
